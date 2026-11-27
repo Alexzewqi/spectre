@@ -155,8 +155,7 @@ namespace CryptoHeist
         public void RefreshGunModel()
         {
             var w = Weapon;
-            if (w != null && model != null)
-                model.SetGun(w.rarity > 0 ? Weapons.RarityColors[w.rarity] * 0.6f : new Color(0.12f, 0.12f, 0.13f), w.def.modelLength);
+            if (w != null && model != null) model.SetWeapon(w.def, w.rarity);
         }
 
         public void StartReload()

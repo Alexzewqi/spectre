@@ -78,7 +78,8 @@ namespace CryptoHeist
         }
 
         public void ShowBag(bool on) { if (bag.activeSelf != on) bag.SetActive(on); }
-        public void SetGun(Color c, float length)
+        public void SetWeapon(WeaponDef def, int rarity) { SetGun(rarity > 0 ? Weapons.RarityColors[rarity] * 0.6f : new Color(0.12f, 0.12f, 0.13f), def.modelLength); }
+        void SetGun(Color c, float length)
         {
             gunRenderer.sharedMaterial = Art.Lit(c);
             gun.transform.localScale = new Vector3(0.07f, length, 0.11f);

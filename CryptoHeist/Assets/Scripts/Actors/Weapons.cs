@@ -4,10 +4,13 @@ namespace CryptoHeist
 {
     public class WeaponDef
     {
+        public int id;
+        /// <summary>Which procedural model to build: pistol, revolver, smg, shotgun, rifle, lmg, sniper, rocket, taser, hack, c4.</summary>
+        public string model = "pistol";
         public string name, sfx;
-        public float damage, interval, reload, spread, range, priceUsd, modelLength;
+        public float damage, interval, reload, spread, range, priceUsd, modelLength = 0.4f;
         public int mag, pellets = 1;
-        public bool auto, taser;
+        public bool auto, taser, hack, c4, rocket;
         public Color tracer = new Color(1f, 0.9f, 0.5f);
     }
 
@@ -29,14 +32,20 @@ namespace CryptoHeist
 
     public static class Weapons
     {
-        public static readonly WeaponDef Pistol = new WeaponDef { name = "P9 Pistol", sfx = "pistol", damage = 22, interval = 0.2f, reload = 1.2f, spread = 1.1f, range = 90, mag = 12, modelLength = 0.3f };
-        public static readonly WeaponDef Smg = new WeaponDef { name = "Viper SMG", sfx = "smg", damage = 13, interval = 0.085f, reload = 1.8f, spread = 2.6f, range = 70, mag = 30, auto = true, priceUsd = 900, modelLength = 0.45f };
-        public static readonly WeaponDef Shotgun = new WeaponDef { name = "Breacher Shotgun", sfx = "shotgun", damage = 11, interval = 0.85f, reload = 2.4f, spread = 6f, range = 35, mag = 6, pellets = 8, priceUsd = 1100, modelLength = 0.6f };
-        public static readonly WeaponDef Rifle = new WeaponDef { name = "AR-7 Rifle", sfx = "rifle", damage = 23, interval = 0.13f, reload = 2f, spread = 1.4f, range = 140, mag = 30, auto = true, priceUsd = 1800, modelLength = 0.65f };
-        public static readonly WeaponDef Sniper = new WeaponDef { name = "Longshot Sniper", sfx = "sniper", damage = 95, interval = 1.3f, reload = 2.8f, spread = 0.12f, range = 300, mag = 5, priceUsd = 2600, modelLength = 0.85f };
-        public static readonly WeaponDef Taser = new WeaponDef { name = "Taser", sfx = "taser", damage = 5, interval = 1f, reload = 2.5f, spread = 0.8f, range = 14, mag = 2, taser = true, modelLength = 0.25f, tracer = new Color(0.4f, 0.8f, 1f) };
+        public static readonly WeaponDef Pistol = new WeaponDef { id = 0, model = "pistol", name = "P9 Pistol", sfx = "pistol", damage = 22, interval = 0.2f, reload = 1.2f, spread = 1.1f, range = 90, mag = 12, modelLength = 0.3f };
+        public static readonly WeaponDef Revolver = new WeaponDef { id = 1, model = "revolver", name = "Judge Revolver", sfx = "sniper", damage = 58, interval = 0.55f, reload = 2.2f, spread = 0.7f, range = 110, mag = 6, priceUsd = 700, modelLength = 0.36f };
+        public static readonly WeaponDef Smg = new WeaponDef { id = 2, model = "smg", name = "Viper SMG", sfx = "smg", damage = 13, interval = 0.085f, reload = 1.8f, spread = 2.6f, range = 70, mag = 30, auto = true, priceUsd = 900, modelLength = 0.5f };
+        public static readonly WeaponDef Shotgun = new WeaponDef { id = 3, model = "shotgun", name = "Breacher Shotgun", sfx = "shotgun", damage = 11, interval = 0.85f, reload = 2.4f, spread = 6f, range = 35, mag = 6, pellets = 8, priceUsd = 1100, modelLength = 0.75f };
+        public static readonly WeaponDef Rifle = new WeaponDef { id = 4, model = "rifle", name = "AR-7 Rifle", sfx = "rifle", damage = 23, interval = 0.13f, reload = 2f, spread = 1.4f, range = 140, mag = 30, auto = true, priceUsd = 1800, modelLength = 0.8f };
+        public static readonly WeaponDef Lmg = new WeaponDef { id = 5, model = "lmg", name = "Hammer LMG", sfx = "rifle", damage = 19, interval = 0.1f, reload = 4.2f, spread = 2.9f, range = 120, mag = 100, auto = true, priceUsd = 2400, modelLength = 0.95f };
+        public static readonly WeaponDef Sniper = new WeaponDef { id = 6, model = "sniper", name = "Longshot Sniper", sfx = "sniper", damage = 95, interval = 1.3f, reload = 2.8f, spread = 0.12f, range = 300, mag = 5, priceUsd = 2600, modelLength = 1.05f };
+        public static readonly WeaponDef Rocket = new WeaponDef { id = 7, model = "rocket", name = "Raider RPG", sfx = "shotgun", damage = 110, interval = 1.2f, reload = 3.2f, spread = 0.3f, range = 200, mag = 1, rocket = true, priceUsd = 3500, modelLength = 1.1f };
+        public static readonly WeaponDef Taser = new WeaponDef { id = 8, model = "taser", name = "Taser", sfx = "taser", damage = 5, interval = 1f, reload = 2.5f, spread = 0.8f, range = 14, mag = 2, taser = true, modelLength = 0.25f, tracer = new Color(0.4f, 0.8f, 1f) };
+        public static readonly WeaponDef HackTool = new WeaponDef { id = 9, model = "hack", name = "Hacking Device", sfx = "beep", interval = 0.1f, range = 10, mag = 1, hack = true, modelLength = 0.22f };
+        public static readonly WeaponDef C4 = new WeaponDef { id = 10, model = "c4", name = "C4 Charge", sfx = "build", damage = 130, interval = 0.8f, range = 4.5f, mag = 0, c4 = true, priceUsd = 800, modelLength = 0.2f };
 
-        public static readonly WeaponDef[] Lootable = { Smg, Shotgun, Rifle, Sniper };
+        public static readonly WeaponDef[] All = { Pistol, Revolver, Smg, Shotgun, Rifle, Lmg, Sniper, Rocket, Taser, HackTool, C4 };
+        public static readonly WeaponDef[] Lootable = { Smg, Shotgun, Rifle, Lmg, Sniper, Revolver };
 
         public static readonly string[] RarityNames = { "Common", "Rare", "Epic", "Legendary" };
         public static readonly Color[] RarityColors =
