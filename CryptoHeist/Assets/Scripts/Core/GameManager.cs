@@ -84,10 +84,10 @@ namespace CryptoHeist
             var sun = sg.AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.color = new Color(1f, 0.95f, 0.86f);
-            sun.intensity = 1.15f;
+            sun.intensity = 1.05f;
             sun.shadows = LightShadows.Soft;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.46f, 0.49f, 0.58f);
+            RenderSettings.ambientLight = new Color(0.6f, 0.63f, 0.72f);
             QualitySettings.shadowDistance = 130f;
 
             BuildWorld();

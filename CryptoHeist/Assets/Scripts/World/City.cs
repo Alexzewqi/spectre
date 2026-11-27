@@ -157,7 +157,7 @@ namespace CryptoHeist
             sidewalkMat = Art.Lit(new Color(0.42f, 0.43f, 0.46f));
 
             // Ground (the asphalt is the road surface) and the city wall.
-            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size + 80, 1, size + 80), Art.Lit(new Color(0.13f, 0.13f, 0.15f)));
+            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size + 80, 1, size + 80), Art.Lit(new Color(0.21f, 0.21f, 0.24f)));
             var cityWall = Art.Lit(new Color(0.2f, 0.21f, 0.25f));
             Art.Box(root, new Vector3(0, 5, Half + 1), new Vector3(size + 4, 10, 2), cityWall);
             Art.Box(root, new Vector3(0, 5, -Half - 1), new Vector3(size + 4, 10, 2), cityWall);
