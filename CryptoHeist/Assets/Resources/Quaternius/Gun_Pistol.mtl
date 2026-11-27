@@ -1,0 +1,49 @@
+# Colours for Gun_Pistol
+newmtl DarkerMetal
+Kd 0.2000 0.2000 0.2300
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Magazine
+Kd 0.1000 0.1000 0.1100
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Material.003
+Kd 0.3000 0.3100 0.3400
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Metal
+Kd 0.3600 0.3700 0.4100
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Muzzle
+Kd 0.1000 0.1000 0.1000
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Wood
+Kd 0.5200 0.3300 0.1800
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+

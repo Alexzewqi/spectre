@@ -230,6 +230,23 @@ namespace CryptoHeist
 
         void BuildLamps(int ox, int oz)
         {
+            if (Kit.Has("Streetlight_Single"))
+            {
+                float lampScale = Kit.ScaleToFit("Streetlight_Single", 1, 6f);
+                bool lights = Kit.Has("TrafficLight");
+                float lightScale = lights ? Kit.ScaleToFit("TrafficLight", 1, 4.8f) : 1f;
+                for (int i = 0; i < 4; i++)
+                {
+                    int x = (i & 1) == 0 ? ox : ox + BlockN - 1, z = (i & 2) == 0 ? oz : oz + BlockN - 1;
+                    float sx = (i & 1) == 0 ? -1f : 1f, sz = (i & 2) == 0 ? -1f : 1f;
+                    Vector3 p = CellCenter(x, z) + Vector3.up * 0.1f;
+                    Kit.Spawn("Streetlight_Single", transform, p + new Vector3(sx * 0.4f, 0, sz * 0.4f), 0, lampScale);
+                    Art.Ball(transform, p + new Vector3(sx * 0.4f, 5.25f, sz * 0.4f), Vector3.one * 0.38f, Art.Unlit(new Color(1f, 0.93f, 0.7f)));
+                    if (lights && (i == 0 || i == 3))
+                        Kit.Spawn("TrafficLight", transform, p + new Vector3(sx * 0.4f, 0, -sz * 0.6f), i == 0 ? 180f : 0f, lightScale);
+                }
+                return;
+            }
             var pole = Art.Lit(new Color(0.15f, 0.15f, 0.17f));
             var bulb = Art.Unlit(new Color(1f, 0.93f, 0.7f));
             int[] cx = { ox, ox + BlockN - 1 };
@@ -270,8 +287,40 @@ namespace CryptoHeist
             }
         }
 
+        static readonly string[] KitBuildings = { "Building4", "Building3_Big", "Building1_Small", "Building2_Small", "Building3_Small" };
+
+        /// <summary>Fills a lot with imported town houses, each on a 12 m plot with its front door toward a street.</summary>
+        void KitLots(int cx, int cz, int w, int d)
+        {
+            for (int ox = 0; ox < w; ox += 8)
+                for (int oz = 0; oz < d; oz += 8)
+                {
+                    int x0 = cx + ox, z0 = cz + oz;
+                    for (int x = x0; x < x0 + 6; x++)
+                        for (int z = z0; z < z0 + 6; z++)
+                            blocked[x, z] = true;
+                    Vector3 c = new Vector3((x0 + 3) * Cell - Half, 0.1f, (z0 + 3) * Cell - Half);
+
+                    // Face away from the middle of the block, toward whichever street is nearer.
+                    int bx = (x0 - RoadN) / Period, bz = (z0 - RoadN) / Period;
+                    float dx = x0 + 3 - (RoadN + bx * Period + BlockN / 2f), dz = z0 + 3 - (RoadN + bz * Period + BlockN / 2f);
+                    bool alongX = Mathf.Abs(dx) > Mathf.Abs(dz) || (Mathf.Abs(dx) == Mathf.Abs(dz) && rng.Next(2) == 0);
+                    float yaw = alongX ? (dx > 0 ? 90f : 270f) : (dz > 0 ? 0f : 180f);
+
+                    string name = KitBuildings[rng.Next(KitBuildings.Length)];
+                    if (!Kit.Has(name)) name = "Building4";
+                    Vector3 size = Kit.Measure(name).size;
+                    float fx = alongX ? size.z : size.x, fz = alongX ? size.x : size.z;
+                    float scale = Mathf.Min(11.7f / fx, 11.7f / fz);
+                    Kit.Spawn(name, transform, c, yaw, scale);
+                    var solid = Art.Empty("Solid", transform, c);
+                    Art.Collider(solid, new Vector3(0, size.y * scale / 2f, 0), new Vector3(fx * scale, size.y * scale, fz * scale));
+                }
+        }
+
         void Building(int cx, int cz, int w, int d, float h)
         {
+            if (Kit.Has("Building4")) { KitLots(cx, cz, w, d); return; }
             for (int x = cx; x < cx + w; x++)
                 for (int z = cz; z < cz + d; z++)
                     blocked[x, z] = true;
@@ -400,7 +449,7 @@ namespace CryptoHeist
             for (int i = 0; i < 6; i++)
                 bankPoints.Add(center + new Vector3(-8 + i * 3.2f, 0, -6 + (i % 2) * 4));
             // Gold trim so the vault reads as the landmark it is.
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(World.CoinColor), false);
+            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.8f, 0.64f, 0.2f)), false);
             Beacon(center, h, World.CoinColor);
         }
 
@@ -418,7 +467,7 @@ namespace CryptoHeist
                     ShopTerminal.Create(transform, p, 0f, "Police armory");
                 }
             });
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Unlit(World.CopColor), false);
+            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.2f, 0.36f, 0.66f)), false);
             Beacon(center, h, World.CopColor);
         }
 
@@ -453,7 +502,7 @@ namespace CryptoHeist
             });
             for (int i = 0; i < 6; i++)
                 hideoutPoints.Add(center + new Vector3(-7 + i * 2.8f, 0, -2 + (i % 3) * 3));
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Unlit(World.RobberColor), false);
+            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.62f, 0.25f, 0.2f)), false);
             Beacon(center, h, World.RobberColor);
         }
 

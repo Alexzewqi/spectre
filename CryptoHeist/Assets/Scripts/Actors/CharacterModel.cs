@@ -14,6 +14,7 @@ namespace CryptoHeist
         Transform thighL, thighR, kneeL, kneeR;
         Transform shoulderL, shoulderR, elbowL, elbowR, mount;
         GameObject bag, gun;
+        RigDriver rig;                  // set when the imported animated character is used instead of the generated one
         WeaponDef weapon;
         int shownRarity = -1, hold;     // hold: 0 empty hands, 1 sidearm, 2 long gun, 3 gadget
         float phase, clock;
@@ -30,6 +31,7 @@ namespace CryptoHeist
         {
             get
             {
+                if (rig != null) return rig.MuzzlePos;
                 if (gun != null && weapon != null) return mount.TransformPoint(new Vector3(0, 0.03f, Models.MuzzleZ(weapon)));
                 return transform.position + Vector3.up * 1.4f;
             }
@@ -42,6 +44,8 @@ namespace CryptoHeist
             var root = Art.Empty("Model", parent, Vector3.zero);
             var m = root.gameObject.AddComponent<CharacterModel>();
             if (variant < 0) variant = -variant;
+            m.rig = RigDriver.TryCreate(root, team, variant);
+            if (m.rig != null) return m;
             bool cop = team == Team.Cops;
             float b = 0.95f + (variant % 3) * 0.05f;          // build: slim, average, broad
             float T = -HipY;                                   // torso parts are placed relative to the hip pivot
@@ -175,11 +179,16 @@ namespace CryptoHeist
 
         // ------------------------------------------------------------------ equipment
 
-        public void ShowBag(bool on) { if (bag.activeSelf != on) bag.SetActive(on); }
+        public void ShowBag(bool on)
+        {
+            if (rig != null) { rig.bagOn = on; return; }
+            if (bag.activeSelf != on) bag.SetActive(on);
+        }
 
         /// <summary>Swap the model in the right hand. Pass null to holster.</summary>
         public void SetWeapon(WeaponDef def, int rarity)
         {
+            if (rig != null) { rig.SetWeapon(def, rarity); return; }
             if (def == weapon && rarity == shownRarity && (gun != null || def == null)) return;
             if (gun != null)
             {
@@ -203,6 +212,7 @@ namespace CryptoHeist
         /// <summary>speed in m/s, pitch in degrees (positive looks up).</summary>
         public void Animate(float speed, float pitch, bool stunned, bool down)
         {
+            if (rig != null) { rig.Animate(speed, pitch, stunned, down); return; }
             float dt = Time.deltaTime;
             clock += dt;
 

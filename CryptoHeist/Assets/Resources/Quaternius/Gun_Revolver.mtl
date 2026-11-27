@@ -1,0 +1,41 @@
+# Colours for Gun_Revolver
+newmtl Black
+Kd 0.0700 0.0700 0.0800
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletTip
+Kd 0.6000 0.4000 0.2500
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletYellow
+Kd 0.8500 0.6500 0.2000
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Metal
+Kd 0.3600 0.3700 0.4100
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Wood
+Kd 0.5200 0.3300 0.1800
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+

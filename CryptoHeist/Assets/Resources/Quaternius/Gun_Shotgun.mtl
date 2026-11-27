@@ -1,0 +1,49 @@
+# Colours for Gun_Shotgun
+newmtl Barrels
+Kd 0.1400 0.1400 0.1600
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Black
+Kd 0.0700 0.0700 0.0800
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletRed
+Kd 0.7500 0.1500 0.1200
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletYellow
+Kd 0.8500 0.6500 0.2000
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl DarkMetal
+Kd 0.2000 0.2000 0.2300
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Trigger
+Kd 0.0900 0.0900 0.0900
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+

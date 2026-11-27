@@ -1,0 +1,65 @@
+# Colours for Gun_SniperRifle
+newmtl Barrel
+Kd 0.1400 0.1400 0.1600
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Black
+Kd 0.0700 0.0700 0.0800
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletOrange
+Kd 0.8500 0.4500 0.1500
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl BulletYellow
+Kd 0.8500 0.6500 0.2000
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Green
+Kd 0.2600 0.3300 0.2000
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Magazine
+Kd 0.1000 0.1000 0.1100
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Metal
+Kd 0.3600 0.3700 0.4100
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+
+newmtl Trigger
+Kd 0.0900 0.0900 0.0900
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+illum 2
+

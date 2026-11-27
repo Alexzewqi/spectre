@@ -51,8 +51,33 @@ namespace CryptoHeist
         }
 
         /// <summary>Weapon model. Grip at the origin, barrel pointing along local +Z, about def.modelLength long.</summary>
+        static string KitGun(string model)
+        {
+            switch (model)
+            {
+                case "pistol": return "Gun_Pistol";
+                case "revolver": return "Gun_Revolver";
+                case "smg": return "Gun_P90";
+                case "shotgun": return "Gun_Shotgun";
+                case "rifle":
+                case "lmg": return "Gun_Rifle";
+                case "sniper": return "Gun_SniperRifle";
+            }
+            return null;
+        }
+
         public static void Gun(Transform parent, WeaponDef def, int rarity)
         {
+            string kit = KitGun(def.model);
+            if (kit != null && Kit.Has(kit))
+            {
+                // Imported gun: authored barrel-forward and centred, so sit it ahead of the grip.
+                float len = def.modelLength;
+                Kit.Spawn(kit, parent, new Vector3(0, 0.03f, len * 0.24f), 0, Kit.ScaleToFit(kit, 2, len), true);
+                if (rarity > 0)
+                    Art.Box(parent, new Vector3(0, 0.075f, len * 0.2f), new Vector3(0.012f, 0.012f, len * 0.3f), Art.Unlit(Weapons.RarityColors[Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1)]), false);
+                return;
+            }
             rarity = Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1);
             Material metal = Art.Lit(Metal), poly = Art.Lit(Poly), wood = Art.Lit(Wood), steel = Art.Lit(Steel);
             Material acc = Art.Lit(rarity > 0 ? Weapons.RarityColors[rarity] : new Color(0.34f, 0.35f, 0.39f));
@@ -196,9 +221,20 @@ namespace CryptoHeist
         // ------------------------------------------------------------------ vehicles
 
         /// <summary>Car body about 1.9 wide, 1.45 tall, 4.3 long, nose toward +Z. wheels[i] spin around their local X axis. Light renderers (police only) use unique materials.</summary>
+        static readonly string[] KitCars = { "Car_NormalCar1", "Car_SportsCar", "Car_NormalCar2", "Car_SUV", "Car_Taxi", "Car_SportsCar2" };
+
         public static void Car(Transform t, bool police, Color paint, out Transform[] wheels, out Renderer lightL, out Renderer lightR)
         {
             lightL = lightR = null;
+            // Imported cars: pick a model from the paint colour so every machine in a match picks the same one.
+            Color32 key = paint;
+            string kit = police ? "Car_Cop" : KitCars[(key.r * 3 + key.g * 5 + key.b * 7) % KitCars.Length];
+            if (Kit.Has(kit))
+            {
+                Kit.Spawn(kit, t, Vector3.zero, 0, Kit.ScaleToFit(kit, 2, kit == "Car_NormalCar2" ? 3.9f : 4.4f));
+                wheels = new Transform[0];
+                return;
+            }
             Material body = Art.Lit(police ? new Color(0.92f, 0.92f, 0.95f) : paint);
             Material trim = Art.Lit(new Color(0.06f, 0.06f, 0.07f));
             Material glass = Art.Lit(Glass);
