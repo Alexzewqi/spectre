@@ -11,11 +11,14 @@ namespace CryptoHeist
         void TakeDamage(float amount, Actor attacker, Vector3 point);
     }
 
+    /// <summary>Marker for buildings and base equipment: explosives hit these for their structure damage.</summary>
+    public interface IStructure { }
+
     /// <summary>Anything the hacking device can breach.</summary>
     public interface IHackable
     {
         string HackName { get; }
-        /// <summary>Length of the breach sequence the hacker has to enter.</summary>
+        /// <summary>How hard the breach is; the device needs about 0.6 s of uninterrupted link per point.</summary>
         int HackDifficulty { get; }
         Vector3 HackPoint { get; }
         bool CanHack(Actor hacker);
@@ -41,6 +44,7 @@ namespace CryptoHeist
         public static readonly List<IInteractable> Interactables = new List<IInteractable>();
         public static readonly List<Vehicle> Vehicles = new List<Vehicle>();
         public static readonly List<WalletDrop> Drops = new List<WalletDrop>();
+        public static readonly List<PlayerRig> Rigs = new List<PlayerRig>();
 
         /// <summary>Everything belonging to one match lives under this, so a restart is one Destroy.</summary>
         public static Transform Root;
@@ -61,6 +65,7 @@ namespace CryptoHeist
             Interactables.Clear();
             Vehicles.Clear();
             Drops.Clear();
+            Rigs.Clear();
         }
     }
 }

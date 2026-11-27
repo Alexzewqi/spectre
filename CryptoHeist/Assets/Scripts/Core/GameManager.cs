@@ -1,4 +1,4 @@
-using System.Collections;
+using System.IO;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -31,29 +31,40 @@ namespace CryptoHeist
         public static GameManager I;
         public enum State { Menu, Playing, Over }
 
-        public const float MatchLength = 720f, LockdownAt = 240f;
-        public const int TeamSize = 6;
+        public const float MatchLength = 1200f;
+        public const int TeamSize = 6, Slots = 12;
 
         public State state = State.Menu;
         public Actor player;
         public Camera cam;
-        public StormZone storm;
         public bool paused;
         public float timeLeft;
         public int difficulty = 1;
         public float botDamageMult = 0.65f;
+        public int seed = 1337;
 
+        readonly Actor[] actors = new Actor[Slots];
         float salaryTimer, menuAngle;
-        int seed = 1337;
 
-        static readonly string[] CopNames = { "Sgt. Vega", "Ofc. Kane", "Det. Moss", "Ofc. Rook", "Lt. Hale", "Ofc. Dunn", "Cpl. Frost" };
-        static readonly string[] RobberNames = { "Ghost", "Cipher", "Nyx", "Rekt", "Zero-Day", "Glitch", "Mule" };
+        static readonly string[] CopNames = { "Sgt. Vega", "Ofc. Kane", "Det. Moss", "Ofc. Rook", "Lt. Hale", "Ofc. Dunn" };
+        static readonly string[] RobberNames = { "Ghost", "Cipher", "Nyx", "Rekt", "Zero-Day", "Glitch" };
 
         public bool Playing { get { return state == State.Playing; } }
+
+        /// <summary>Actor in slot 0-11 (0-5 cops, 6-11 robbers), or null.</summary>
+        public Actor ActorAt(int i)
+        {
+            if (i < 0 || i >= Slots) return null;
+            var a = actors[i];
+            return a == null ? null : a;
+        }
+
+        static string BotName(int slot) { return slot < TeamSize ? CopNames[slot % TeamSize] : RobberNames[slot % TeamSize]; }
 
         void Awake()
         {
             I = this;
+            Application.runInBackground = true;     // a host must keep simulating when its window loses focus
             gameObject.AddComponent<HUD>();
 
             var cg = new GameObject("Main Camera");
@@ -82,19 +93,30 @@ namespace CryptoHeist
             BuildWorld();
         }
 
+        void OnApplicationQuit() { Net.Stop(); }
+
+        /// <summary>Tear down the current world and generate a fresh one from the seed.</summary>
         void BuildWorld()
         {
+            if (World.Root != null)
+            {
+                // Deactivate first so nothing from the old world runs another Update this frame.
+                World.Root.gameObject.SetActive(false);
+                Destroy(World.Root.gameObject);
+            }
             World.Clear();
             Loot.All.Clear();
+            Net.ResetWorld();
             HUD.ResetStatic();
             Economy.Reset();
+            player = null;
+            for (int i = 0; i < Slots; i++) actors[i] = null;
 
             World.Root = new GameObject("World").transform;
             var cityGo = Art.Empty("City", World.Root, Vector3.zero).gameObject;
             var city = cityGo.AddComponent<City>();
             city.Build(seed);
             cityGo.AddComponent<Raids>().Setup();
-            storm = StormZone.Create();
 
             Color[] paint = { new Color(0.75f, 0.12f, 0.1f), new Color(0.95f, 0.75f, 0.1f), new Color(0.15f, 0.5f, 0.25f), new Color(0.2f, 0.2f, 0.22f), new Color(0.85f, 0.4f, 0.1f), new Color(0.3f, 0.35f, 0.75f) };
             for (int i = 0; i < city.carSpots.Count; i++)
@@ -105,34 +127,22 @@ namespace CryptoHeist
             }
         }
 
-        // ------------------------------------------------------------------ match flow
+        // ------------------------------------------------------------------ actors
 
-        public void StartMatch(Team playerTeam)
-        {
-            if (state != State.Menu) return;
-            botDamageMult = difficulty == 0 ? 0.4f : (difficulty == 1 ? 0.65f : 1f);
-            for (int t = 0; t < 2; t++)
-                for (int i = 0; i < TeamSize; i++)
-                    SpawnActor((Team)t, i, (Team)t == playerTeam && i == 0);
-            timeLeft = MatchLength;
-            salaryTimer = 0;
-            state = State.Playing;
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-            HUD.Banner(playerTeam == Team.Cops ? "PROTECT THE CITY'S CRYPTO" : "GET RICH. DON'T GET CAUGHT.", World.TeamColor(playerTeam));
-        }
-
-        void SpawnActor(Team team, int i, bool isPlayer)
+        Actor CreateActor(int slot)
         {
             var city = City.I;
+            Team team = slot < TeamSize ? Team.Cops : Team.Robbers;
+            int i = slot % TeamSize;
             var spawns = team == Team.Cops ? city.copSpawns : city.robberSpawns;
             Vector3 pos = spawns[i % spawns.Count] + Vector3.up * 0.15f;
             Vector3 toCenter = city.bankCenter - pos;
             float yaw = Mathf.Atan2(toCenter.x, toCenter.z) * Mathf.Rad2Deg;
 
-            var g = new GameObject(isPlayer ? "Player" : "Bot");
+            var g = new GameObject(BotName(slot));
             g.transform.SetParent(World.Root, false);
             g.transform.position = pos;
+            g.transform.rotation = Quaternion.Euler(0, yaw, 0);
             var cc = g.AddComponent<CharacterController>();
             cc.height = 1.8f;
             cc.radius = 0.35f;
@@ -143,35 +153,160 @@ namespace CryptoHeist
             var a = g.AddComponent<Actor>();
             a.team = team;
             a.index = i;
-            a.isPlayer = isPlayer;
             a.cc = cc;
-            a.displayName = isPlayer ? "YOU" : (team == Team.Cops ? CopNames[i % CopNames.Length] : RobberNames[i % RobberNames.Length]);
+            a.displayName = BotName(slot);
             a.model = CharacterModel.Create(g.transform, team, i);
             a.yaw = yaw;
-            g.transform.rotation = Quaternion.Euler(0, yaw, 0);
-
-            a.GiveWeapon(Weapons.Pistol, 0);
-            if (team == Team.Cops) a.GiveWeapon(Weapons.Taser, 0);
-            if (isPlayer)
-            {
-                a.spc = 10f;
-                player = a;
-                var pc = g.AddComponent<PlayerController>();
-                pc.actor = a;
-                pc.cam = cam;
-                pc.SnapCamera(yaw);
-            }
-            else
-            {
-                a.spc = 4f;
-                a.GiveWeapon(i % 3 == 1 ? Weapons.Shotgun : Weapons.Smg, 0);
-                a.Select(a.weapons.Count - 1);
-                var bot = g.AddComponent<BotController>();
-                bot.a = a;
-                bot.hacker = i % 2 == 1 || difficulty == 2;
-            }
             a.invulnTimer = 3f;
-            a.RefreshGunModel();
+            actors[slot] = a;
+            Net.RegisterFixed(a, slot);
+            return a;
+        }
+
+        void GiveLoadout(Actor a)
+        {
+            a.GiveWeapon(Weapons.Pistol, 0);
+            if (a.team == Team.Cops) a.GiveWeapon(Weapons.Taser, 0);
+            a.GiveWeapon(Weapons.HackTool, 0);
+            a.spc = 4f;
+        }
+
+        void StarterKit(Actor a)
+        {
+            // Enough to start a tiny base: one rig, one GPU, some walls.
+            a.spc = Mathf.Max(a.spc, 10f);
+            a.rigKits = Mathf.Max(a.rigKits, 1);
+            a.gpus = Mathf.Max(a.gpus, 1);
+            a.mats = Mathf.Max(a.mats, 12);
+        }
+
+        void MakeBot(Actor a)
+        {
+            if (a.GetComponent<BotController>() != null) return;
+            if (a.Find(Weapons.Smg) == null && a.Find(Weapons.Shotgun) == null && a.Find(Weapons.Rifle) == null)
+                a.GiveWeapon(a.index % 3 == 1 ? Weapons.Shotgun : Weapons.Smg, 0);
+            var bot = a.gameObject.AddComponent<BotController>();
+            bot.a = a;
+            bot.hacker = a.index % 2 == 1 || difficulty == 2;
+        }
+
+        void MakeLocal(Actor a, string name)
+        {
+            var bot = a.GetComponent<BotController>();
+            if (bot != null) Destroy(bot);
+            a.isPlayer = true;
+            a.displayName = name;
+            player = a;
+            var pc = a.gameObject.AddComponent<PlayerController>();
+            pc.actor = a;
+            pc.cam = cam;
+            pc.SnapCamera(a.yaw);
+        }
+
+        /// <summary>Host: hand a bot's slot to a joining player. Prefers the team they asked for.</summary>
+        public Actor AssignRemote(Team want, Net.Conn conn)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Team t = pass == 0 ? want : World.Other(want);
+                for (int i = 0; i < Slots; i++)
+                {
+                    var a = actors[i];
+                    if (a == null || a.team != t || a.isPlayer || a.remote != null) continue;
+                    var bot = a.GetComponent<BotController>();
+                    if (bot != null) Destroy(bot);
+                    a.remote = conn;
+                    StarterKit(a);
+                    return a;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Host: a player left, so a bot takes the slot back.</summary>
+        public void ReleaseRemote(Actor a)
+        {
+            if (a == null) return;
+            a.remote = null;
+            a.hackTargetId = -1;
+            a.displayName = BotName(a.NetId);
+            if (a.vehicle != null) a.vehicle.Exit();
+            MakeBot(a);
+        }
+
+        // ------------------------------------------------------------------ match flow
+
+        void BeginHostedMatch(Team playerTeam)
+        {
+            seed = Random.Range(1, 1000000);
+            BuildWorld();
+            botDamageMult = difficulty == 0 ? 0.4f : (difficulty == 1 ? 0.65f : 1f);
+            for (int i = 0; i < Slots; i++)
+            {
+                var a = CreateActor(i);
+                GiveLoadout(a);
+            }
+            var me = actors[playerTeam == Team.Cops ? 0 : TeamSize];
+            MakeLocal(me, HUD.CleanName());
+            StarterKit(me);
+            for (int i = 0; i < Slots; i++) if (actors[i] != me) MakeBot(actors[i]);
+            foreach (var a in actors) a.Select(a.weapons.Count - 1 >= 0 && !a.isPlayer ? a.weapons.Count - 1 : 0);
+            timeLeft = MatchLength;
+            salaryTimer = 0;
+            state = State.Playing;
+            SetPaused(false);
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            HUD.BannerLocal(playerTeam == Team.Cops ? "PROTECT THE CITY'S CRYPTO" : "GET RICH. DON'T GET CAUGHT.", World.TeamColor(playerTeam));
+        }
+
+        /// <summary>Start a match from the menu. The game always listens for friends; it just plays offline if the port is taken.</summary>
+        public void StartMatch(Team playerTeam)
+        {
+            if (state != State.Menu) return;
+            HUD.menuError = "";
+            Net.StartHost();
+            BeginHostedMatch(playerTeam);
+        }
+
+        /// <summary>Host / offline: new city, new match, same players.</summary>
+        public void PlayAgain()
+        {
+            if (Net.IsClient) return;
+            Team t = player != null ? player.team : Team.Cops;
+            BeginHostedMatch(t);
+            Net.RewelcomeAll();
+        }
+
+        public void QuitToMenu()
+        {
+            Net.Stop();
+            Net.status = "";
+            SetPaused(false);
+            state = State.Menu;
+            HUD.shopOpen = HUD.ledgerOpen = false;
+            BuildWorld();
+        }
+
+        /// <summary>Client: the host told us the map seed and which slot is ours.</summary>
+        public void ClientBuild(int hostSeed, int slot)
+        {
+            seed = hostSeed;
+            BuildWorld();
+            for (int i = 0; i < Slots; i++) CreateActor(i);
+            MakeLocal(actors[Mathf.Clamp(slot, 0, Slots - 1)], HUD.CleanName());
+            timeLeft = MatchLength;
+            state = State.Playing;
+            SetPaused(false);
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            HUD.BannerLocal("JOINED AS " + (player.team == Team.Cops ? "A COP" : "A ROBBER"), World.TeamColor(player.team));
+        }
+
+        public void OnDisconnected(string why)
+        {
+            QuitToMenu();
+            HUD.menuError = why;
         }
 
         public void Respawn(Actor a)
@@ -179,14 +314,6 @@ namespace CryptoHeist
             var city = City.I;
             var spawns = a.jailed ? city.jailSpawns : (a.team == Team.Cops ? city.copSpawns : city.robberSpawns);
             Vector3 pos = spawns[Random.Range(0, spawns.Count)];
-            if (storm != null && storm.Active && !storm.Inside(pos, 6f))
-            {
-                // Bases outside the lockdown zone are unusable; drop back in inside the circle.
-                Vector3 p = storm.RandomPointInside();
-                int x, z;
-                city.ToCell(p, out x, out z);
-                if (Pathfinder.NearestFree(city, ref x, ref z)) pos = city.CellCenter(x, z);
-            }
             Vector3 toCenter = city.bankCenter - pos;
             a.Revive(pos + Vector3.up * 0.15f, Mathf.Atan2(toCenter.x, toCenter.z) * Mathf.Rad2Deg);
             if (a.isPlayer && PlayerController.I != null) PlayerController.I.SnapCamera(a.yaw);
@@ -195,41 +322,74 @@ namespace CryptoHeist
         public void SetPaused(bool on)
         {
             paused = on;
-            Time.timeScale = on ? 0f : 1f;
+            // Time only stops when nobody else is in the match.
+            bool alone = Net.mode == Net.Mode.Offline || (Net.IsHost && Net.RemotePlayers == 0);
+            Time.timeScale = on && alone ? 0f : 1f;
         }
 
-        public void Restart()
+        // ------------------------------------------------------------------ replication of match-wide state
+
+        public void NetWriteGlobals(BinaryWriter w)
         {
-            SetPaused(false);
-            state = State.Menu;
-            player = null;
-            if (World.Root != null) Destroy(World.Root.gameObject);
-            World.Root = null;
-            seed++;
-            StartCoroutine(RebuildNextFrame());
+            var r = Raids.I;
+            w.Write((byte)state);
+            w.Write(timeLeft);
+            w.Write(Economy.Price);
+            w.Write(Economy.TeamScore[0]);
+            w.Write(Economy.TeamScore[1]);
+            w.Write((short)Economy.Pending.Count);
+            w.Write((byte)r.heist);
+            w.Write(r.heistTimer);
+            w.Write(r.warrant);
+            w.Write(r.hideoutRaid);
+            w.Write(r.raidTimer);
+            w.Write(r.stashHacked);
         }
 
-        IEnumerator RebuildNextFrame()
+        public void NetReadGlobals(BinaryReader rd)
         {
-            yield return null;
-            BuildWorld();
+            var st = (State)rd.ReadByte();
+            timeLeft = rd.ReadSingle();
+            Economy.ClientPrice(rd.ReadSingle());
+            Economy.TeamScore[0] = rd.ReadSingle();
+            Economy.TeamScore[1] = rd.ReadSingle();
+            Economy.NetPending = rd.ReadInt16();
+            var heist = (Raids.HeistState)rd.ReadByte();
+            float heistTimer = rd.ReadSingle(), warrant = rd.ReadSingle();
+            bool raid = rd.ReadBoolean();
+            float raidTimer = rd.ReadSingle();
+            bool stash = rd.ReadBoolean();
+            var r = Raids.I;
+            if (r != null)
+            {
+                r.heist = heist; r.heistTimer = heistTimer; r.warrant = warrant;
+                r.hideoutRaid = raid; r.raidTimer = raidTimer; r.stashHacked = stash;
+            }
+            if (st == State.Over && state == State.Playing)
+            {
+                state = State.Over;
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                HUD.shopOpen = HUD.ledgerOpen = false;
+            }
         }
+
+        // ------------------------------------------------------------------ frame
 
         void Update()
         {
-            if (state == State.Menu || state == State.Over)
+            Net.Tick();
+
+            if (state == State.Menu || (state == State.Over && player == null))
             {
-                if (state == State.Menu || player == null)
-                {
-                    // Slow fly-around of the city behind the menu.
-                    menuAngle += Time.unscaledDeltaTime * 6f;
-                    float r = 170f;
-                    cam.transform.position = new Vector3(Mathf.Cos(menuAngle * Mathf.Deg2Rad) * r, 95f, Mathf.Sin(menuAngle * Mathf.Deg2Rad) * r);
-                    cam.transform.LookAt(new Vector3(0, 10f, 0));
-                    cam.fieldOfView = 60f;
-                }
-                return;
+                // Slow fly-around of the city behind the menu.
+                menuAngle += Time.unscaledDeltaTime * 6f;
+                const float r = 170f;
+                cam.transform.position = new Vector3(Mathf.Cos(menuAngle * Mathf.Deg2Rad) * r, 95f, Mathf.Sin(menuAngle * Mathf.Deg2Rad) * r);
+                cam.transform.LookAt(new Vector3(0, 10f, 0));
+                cam.fieldOfView = 60f;
             }
+            if (state != State.Playing || !Net.Authority) return;
 
             float dt = Time.deltaTime;
             timeLeft -= dt;
@@ -243,17 +403,10 @@ namespace CryptoHeist
                     if (a.team == Team.Cops && !a.dead) Economy.Pay(a, 0.55f, "Police salary", "CITY");
             }
 
-            if (!storm.Active && timeLeft <= LockdownAt)
-            {
-                Vector3 c = City.I.bankCenter + new Vector3(Random.Range(-45f, 45f), 0, Random.Range(-45f, 45f));
-                storm.Begin(c, 190f, 26f, LockdownAt - 40f);
-                HUD.Banner("CITY LOCKDOWN - the safe zone is shrinking", new Color(0.8f, 0.4f, 1f));
-                Sfx.Play2D("alarm", 0.5f);
-            }
-
             if (timeLeft <= 0)
             {
                 state = State.Over;
+                SetPaused(false);
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
                 HUD.shopOpen = HUD.ledgerOpen = false;

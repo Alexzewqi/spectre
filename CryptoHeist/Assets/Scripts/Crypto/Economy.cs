@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
@@ -39,6 +40,8 @@ namespace CryptoHeist
         public static readonly float[] TeamScore = new float[2];
         public static readonly List<Block> Chain = new List<Block>();
         public static readonly List<Tx> Pending = new List<Tx>();
+        /// <summary>Client side: size of the host's mempool.</summary>
+        public static int NetPending;
 
         static float priceTimer, blockTimer, newsTimer, drift;
         static readonly string[] Bull = { "Exchange lists SPC - price pumps", "Whale wallet accumulating SPC", "SPC halving hype builds", "City council accepts SPC for fines" };
@@ -64,7 +67,7 @@ namespace CryptoHeist
             if (priceTimer >= 1f)
             {
                 priceTimer = 0;
-                float noise = (Random.value + Random.value + Random.value - 1.5f) * 0.02f;
+                float noise = (UnityEngine.Random.value + UnityEngine.Random.value + UnityEngine.Random.value - 1.5f) * 0.02f;
                 float revert = (BasePrice - Price) / BasePrice * 0.004f;
                 drift *= 0.9f;
                 Price = Mathf.Clamp(Price * (1f + noise + revert + drift), 25f, 400f);
@@ -74,9 +77,9 @@ namespace CryptoHeist
             newsTimer -= dt;
             if (newsTimer <= 0)
             {
-                newsTimer = Random.Range(40f, 75f);
-                bool up = Random.value > 0.5f;
-                Shock(up ? Random.Range(0.06f, 0.16f) : -Random.Range(0.06f, 0.16f), up ? Bull[Random.Range(0, Bull.Length)] : Bear[Random.Range(0, Bear.Length)]);
+                newsTimer = UnityEngine.Random.Range(40f, 75f);
+                bool up = UnityEngine.Random.value > 0.5f;
+                Shock(up ? UnityEngine.Random.Range(0.06f, 0.16f) : -UnityEngine.Random.Range(0.06f, 0.16f), up ? Bull[UnityEngine.Random.Range(0, Bull.Length)] : Bear[UnityEngine.Random.Range(0, Bear.Length)]);
             }
             blockTimer += dt;
             if (blockTimer >= 8f)
@@ -92,6 +95,16 @@ namespace CryptoHeist
             drift += pct * 0.12f;
             News = news;
             NewsUntil = Time.time + 9f;
+            Net.TextNews(news);
+        }
+
+        /// <summary>Client side: take the host's price and keep a local history for the ticker.</summary>
+        public static void ClientPrice(float p)
+        {
+            if (Mathf.Approximately(p, Price)) return;
+            Price = p;
+            History.Add(p);
+            if (History.Count > 90) History.RemoveAt(0);
         }
 
         public static float UsdToSpc(float usd) { return usd / Price; }
@@ -108,11 +121,8 @@ namespace CryptoHeist
             to.spc += amount;
             TeamScore[(int)to.team] += amount;
             Record(from, to.displayName, amount, memo);
-            if (to.isPlayer)
-            {
-                HUD.Toast("+" + amount.ToString("0.00") + " " + Coin + "  " + memo, World.CoinColor);
-                Sfx.Play2D("coin", 0.7f);
-            }
+            to.Toast("+" + amount.ToString("0.00") + " " + Coin + "  " + memo, World.CoinColor);
+            to.Sound2D("coin", 0.7f);
         }
 
         /// <summary>Move SPC straight from one wallet to another (hacks, arrests).</summary>
@@ -125,8 +135,9 @@ namespace CryptoHeist
             to.spc += amount;
             TeamScore[(int)to.team] += amount;
             Record(from.displayName, to.displayName, amount, memo);
-            if (to.isPlayer) { HUD.Toast("+" + amount.ToString("0.00") + " " + Coin + "  " + memo, World.CoinColor); Sfx.Play2D("coin", 0.7f); }
-            if (from.isPlayer) HUD.Toast("-" + amount.ToString("0.00") + " " + Coin + "  " + memo, Color.red);
+            to.Toast("+" + amount.ToString("0.00") + " " + Coin + "  " + memo, World.CoinColor);
+            to.Sound2D("coin", 0.7f);
+            from.Toast("-" + amount.ToString("0.00") + " " + Coin + "  " + memo, Color.red);
             return amount;
         }
 
@@ -183,12 +194,87 @@ namespace CryptoHeist
                 nonce = nonce,
                 prev = prev.hash,
                 hash = hash,
-                miner = "RIG-" + Random.Range(1, 10).ToString("00"),
+                miner = "RIG-" + UnityEngine.Random.Range(1, 10).ToString("00"),
                 time = Time.time,
                 txs = new List<Tx>(Pending)
             });
             Pending.Clear();
+            Net.SendBlock(Chain[Chain.Count - 1]);
             if (Chain.Count > 40) Chain.RemoveAt(0);
+        }
+    }
+
+    public class ShopItem
+    {
+        public string name, desc;
+        public float usd;
+        /// <summary>Returns a reason the item can't be bought, or null.</summary>
+        public Func<Actor, string> blocked;
+        public Action<Actor> apply;
+    }
+
+    /// <summary>The market: weapons, gear, hacking upgrades and base equipment. Priced in USD, paid in SPC.</summary>
+    public static class Shop
+    {
+        static List<ShopItem> items;
+        public static List<ShopItem> Items { get { if (items == null) Build(); return items; } }
+
+        static void Gun(WeaponDef d)
+        {
+            items.Add(new ShopItem
+            {
+                name = d.name, usd = d.priceUsd,
+                desc = d.rocket ? "Rockets - wrecks walls, doors and rigs" : d.damage + " dmg" + (d.pellets > 1 ? " x" + d.pellets : "") + ", " + d.mag + " rounds" + (d.auto ? ", full auto" : ""),
+                blocked = a => a.Find(d) != null ? "OWNED" : (a.weapons.Count >= 9 ? "FULL" : null),
+                apply = a => { a.GiveWeapon(d, 0); a.Select(a.weapons.Count - 1); }
+            });
+        }
+
+        static void Build()
+        {
+            items = new List<ShopItem>();
+            Gun(Weapons.Revolver); Gun(Weapons.Smg); Gun(Weapons.Shotgun); Gun(Weapons.Rifle); Gun(Weapons.Lmg); Gun(Weapons.Sniper); Gun(Weapons.Rocket);
+            items.Add(new ShopItem { name = "C4 charge", usd = Weapons.C4.priceUsd, desc = "5 s fuse. The way through metal walls and doors",
+                blocked = a => { var w = a.Find(Weapons.C4); return w != null && w.mag >= 6 ? "MAX" : null; }, apply = a => a.GiveWeapon(Weapons.C4, 0) });
+            items.Add(new ShopItem { name = "Ammo crate", usd = 200, desc = "Refill reserve ammo for every weapon",
+                blocked = a => null, apply = a => { foreach (var w in a.weapons) if (!w.def.c4 && !w.def.hack) w.reserve = Mathf.Max(w.reserve, w.def.mag * 5); } });
+            items.Add(new ShopItem { name = "Rarity upgrade", usd = 1500, desc = "+15% damage on the weapon in your hands",
+                blocked = a => a.Weapon == null || a.Weapon.def.taser || a.Weapon.def.hack || a.Weapon.def.c4 ? "N/A" : (a.Weapon.rarity >= 3 ? "MAX" : null),
+                apply = a => a.Weapon.rarity++ });
+            items.Add(new ShopItem { name = "Shield cell", usd = 400, desc = "+50 shield",
+                blocked = a => a.shield >= 100 ? "FULL" : null, apply = a => a.shield = Mathf.Min(100, a.shield + 50) });
+            items.Add(new ShopItem { name = "Medkit", usd = 300, desc = "Heal 60 HP with H",
+                blocked = a => a.medkits >= 5 ? "MAX" : null, apply = a => a.medkits++ });
+            items.Add(new ShopItem { name = "Build materials x10", usd = 250, desc = "Walls, doors, roofs and ramps (G)",
+                blocked = a => a.mats >= 200 ? "MAX" : null, apply = a => a.mats += 10 });
+            items.Add(new ShopItem { name = "Mining rig kit", usd = 500, desc = "Place it in your base (G), then fill it with GPUs",
+                blocked = a => a.rigKits >= 5 ? "MAX" : null, apply = a => a.rigKits++ });
+            items.Add(new ShopItem { name = "GPU", usd = 600, desc = "Slot into a rig (E). Each one mines SPC around the clock",
+                blocked = a => a.gpus >= 12 ? "MAX" : null, apply = a => a.gpus++ });
+            items.Add(new ShopItem { name = "Auto-turret kit", usd = 1500, desc = "Place it (G) to guard your base. Shoots enemies on sight",
+                blocked = a => a.turretKits >= 4 ? "MAX" : null, apply = a => a.turretKits++ });
+            items.Add(new ShopItem { name = "Firewall x2", usd = 500, desc = "Blocks the next 2 wallet hacks and backfires on the hacker",
+                blocked = a => a.firewall >= 4 ? "MAX" : null, apply = a => a.firewall += 2 });
+            items.Add(new ShopItem { name = "Skimmer firmware", usd = 700, desc = "Hacking device steals +5% of the victim's wallet",
+                blocked = a => a.skimLvl >= 3 ? "MAX" : null, apply = a => a.skimLvl++ });
+            items.Add(new ShopItem { name = "Signal booster", usd = 800, desc = "Hacking device range +4 m",
+                blocked = a => a.hackRangeLvl >= 3 ? "MAX" : null, apply = a => a.hackRangeLvl++ });
+            items.Add(new ShopItem { name = "Decryptor chip", usd = 900, desc = "Hacks finish 20% faster",
+                blocked = a => a.hackSpeedLvl >= 2 ? "MAX" : null, apply = a => a.hackSpeedLvl++ });
+        }
+
+        /// <summary>Runs on the host (or offline). Clients ask for it through Net.DoBuy.</summary>
+        public static bool Buy(Actor a, int index)
+        {
+            if (a == null || a.dead || index < 0 || index >= Items.Count) return false;
+            var item = Items[index];
+            if (item.blocked(a) != null) return false;
+            float cost = Economy.UsdToSpc(item.usd);
+            if (!Economy.Spend(a, cost, "Shop: " + item.name)) { a.Toast("Not enough SPC", Color.red); return false; }
+            item.apply(a);
+            a.Sound2D("coin");
+            a.Toast("Bought " + item.name, World.CoinColor);
+            return true;
         }
     }
 }

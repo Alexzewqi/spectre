@@ -60,6 +60,8 @@ namespace CryptoHeist
     public static class Combat
     {
         static readonly RaycastHit[] buffer = new RaycastHit[48];
+        /// <summary>True while an explosion is dealing damage, so structures can tell blasts from bullets.</summary>
+        public static bool InExplosion;
 
         /// <summary>Nearest solid hit along a ray, skipping anything under <paramref name="ignore"/>.</summary>
         public static bool Raycast(Vector3 origin, Vector3 dir, float range, Transform ignore, out RaycastHit best)
@@ -96,8 +98,16 @@ namespace CryptoHeist
             return (q * new Vector3(r.x, r.y, 1f)).normalized;
         }
 
-        public static void Tracer(Vector3 from, Vector3 to, Color c, float width = 0.045f)
+        public static void Tracer(Vector3 from, Vector3 to, Color c)
         {
+            TracerLocal(from, to, c);
+            Net.FxTracer(from, to, c);
+        }
+
+        public static void TracerLocal(Vector3 from, Vector3 to, Color c)
+        {
+            if (World.Root == null) return;
+            const float width = 0.045f;
             var g = new GameObject("Tracer");
             g.transform.SetParent(World.Root, false);
             var lr = g.AddComponent<LineRenderer>();
@@ -115,24 +125,122 @@ namespace CryptoHeist
 
         public static void Spark(Vector3 at, Color c, float size = 0.18f, float life = 0.12f)
         {
+            SparkLocal(at, c, size, life);
+            Net.FxSpark(at, c, size, life);
+        }
+
+        public static void SparkLocal(Vector3 at, Color c, float size, float life)
+        {
+            if (World.Root == null) return;
             var g = Art.Ball(World.Root, at, Vector3.one * size, Art.Unlit(c));
             Object.Destroy(g, life);
         }
 
-        public static void Explosion(Vector3 at, float radius, float damage, Actor attacker)
+        public static void ExplosionFx(Vector3 at, float radius)
         {
-            Sfx.Play("explode", at, 1f);
+            if (World.Root == null) return;
+            Sfx.PlayLocal("explode", at, 1f);
             var fx = Art.Ball(World.Root, at, Vector3.one * radius * 1.2f, Art.Unlit(new Color(1f, 0.6f, 0.15f, 0.55f)));
             Object.Destroy(fx, 0.25f);
+            var core = Art.Ball(World.Root, at, Vector3.one * radius * 0.5f, Art.Unlit(new Color(1f, 0.95f, 0.7f, 0.8f)));
+            Object.Destroy(core, 0.12f);
+        }
+
+        /// <summary>Blast damage with falloff. Structures (walls, doors, rigs, turrets) take structureDamage instead.</summary>
+        public static void Explosion(Vector3 at, float radius, float damage, Actor attacker, float structureDamage = -1f)
+        {
+            ExplosionFx(at, radius);
+            Net.FxExplosion(at, radius);
+            if (!Net.Authority) return;
+            if (structureDamage < 0) structureDamage = damage;
             var cols = Physics.OverlapSphere(at, radius);
             var done = new System.Collections.Generic.HashSet<IDamageable>();
+            InExplosion = true;
             foreach (var col in cols)
             {
                 var d = col.GetComponentInParent<IDamageable>();
                 if (d == null || !done.Add(d)) continue;
                 float dist = Vector3.Distance(at, col.bounds.ClosestPoint(at));
-                d.TakeDamage(damage * Mathf.Clamp01(1.1f - dist / radius), attacker, at);
+                float fall = Mathf.Clamp01(1.15f - dist / radius);
+                d.TakeDamage((d is IStructure ? structureDamage : damage) * fall, attacker, at);
             }
+            InExplosion = false;
+        }
+    }
+
+    /// <summary>RPG rocket. The host's copy explodes for real; clients fly a visual twin.</summary>
+    public class Projectile : MonoBehaviour
+    {
+        Vector3 velocity;
+        Actor owner;
+        bool visualOnly;
+        float life = 4.5f;
+
+        public static void Launch(Vector3 from, Vector3 velocity, Actor owner, bool visualOnly)
+        {
+            if (World.Root == null) return;
+            var t = Art.Empty("Rocket", World.Root, from);
+            t.rotation = Quaternion.LookRotation(velocity);
+            var body = Art.Cyl(t, Vector3.zero, new Vector3(0.14f, 0.35f, 0.14f), Art.Lit(new Color(0.25f, 0.3f, 0.2f)));
+            body.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            Art.Ball(t, new Vector3(0, 0, -0.45f), Vector3.one * 0.3f, Art.Unlit(new Color(1f, 0.7f, 0.2f)));
+            var p = t.gameObject.AddComponent<Projectile>();
+            p.velocity = velocity;
+            p.owner = owner;
+            p.visualOnly = visualOnly;
+        }
+
+        void Update()
+        {
+            float dt = Time.deltaTime;
+            Vector3 step = velocity * dt;
+            RaycastHit hit;
+            bool struck = Combat.Raycast(transform.position, step.normalized, step.magnitude + 0.2f, owner != null ? owner.HitRoot : null, out hit);
+            life -= dt;
+            if (struck || life <= 0)
+            {
+                Vector3 at = struck ? hit.point - step.normalized * 0.2f : transform.position;
+                if (!visualOnly) Combat.Explosion(at, 5.5f, Weapons.Rocket.damage, owner, 380f);
+                Destroy(gameObject);
+                return;
+            }
+            transform.position += step;
+            Combat.SparkLocal(transform.position - step.normalized * 0.5f, new Color(1f, 0.6f, 0.2f, 0.6f), 0.25f, 0.2f);
+        }
+    }
+
+    /// <summary>Timed breaching charge: the way through metal walls and doors.</summary>
+    public class C4Charge : MonoBehaviour
+    {
+        Actor owner;
+        bool visualOnly;
+        float fuse = 5f, beep;
+        Renderer led;
+
+        public static void Place(Vector3 at, Actor owner, bool visualOnly)
+        {
+            if (World.Root == null) return;
+            var t = Art.Empty("C4", World.Root, at);
+            Art.Box(t, Vector3.zero, new Vector3(0.35f, 0.18f, 0.25f), Art.Lit(new Color(0.75f, 0.7f, 0.5f)), false);
+            var c = t.gameObject.AddComponent<C4Charge>();
+            c.led = Art.Ball(t, new Vector3(0, 0.12f, 0), Vector3.one * 0.12f, Art.UnlitUnique(Color.red)).GetComponent<Renderer>();
+            c.owner = owner;
+            c.visualOnly = visualOnly;
+        }
+
+        void Update()
+        {
+            fuse -= Time.deltaTime;
+            beep -= Time.deltaTime;
+            if (beep <= 0)
+            {
+                beep = Mathf.Max(0.12f, fuse * 0.2f);
+                Sfx.PlayLocal("beep", transform.position, 0.8f);
+            }
+            led.sharedMaterial.color = Mathf.Repeat(fuse * (fuse < 1.5f ? 8f : 3f), 1f) < 0.5f ? Color.red : new Color(0.25f, 0, 0);
+            if (fuse > 0) return;
+            if (!visualOnly) Combat.Explosion(transform.position, 6f, Weapons.C4.damage, owner, 650f);
+            Destroy(gameObject);
         }
     }
 }

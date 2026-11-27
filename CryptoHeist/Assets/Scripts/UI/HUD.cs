@@ -4,15 +4,6 @@ using UnityEngine;
 
 namespace CryptoHeist
 {
-    public class ShopItem
-    {
-        public string name, desc;
-        public float usd;
-        /// <summary>Returns a reason the item can't be bought, or null.</summary>
-        public Func<Actor, string> blocked;
-        public Action<Actor> apply;
-    }
-
     /// <summary>
     /// The whole interface, drawn with IMGUI so it needs no canvases, fonts or prefabs:
     /// menus, health/shield, wallet and price ticker, minimap, kill feed, shop,
@@ -29,8 +20,9 @@ namespace CryptoHeist
         static readonly List<Msg> toasts = new List<Msg>();
         static Msg banner;
 
-        static GUIStyle label, button;
-        static List<ShopItem> shop;
+        static GUIStyle label, button, field;
+        public static string playerName = "Player", joinAddress = "127.0.0.1", menuError = "";
+        static Team joinTeam = Team.Robbers;
         float W;                  // virtual width at 1080 virtual height
         const float H = 1080f;
 
@@ -44,7 +36,14 @@ namespace CryptoHeist
             banner = null;
         }
 
+        /// <summary>Kill-feed line for everyone in the match.</summary>
         public static void Feed(string text, Color c)
+        {
+            FeedLocal(text, c);
+            Net.TextFeed(text, c);
+        }
+
+        public static void FeedLocal(string text, Color c)
         {
             feed.Add(new Msg { text = text, color = c, until = Time.time + 7f });
             if (feed.Count > 7) feed.RemoveAt(0);
@@ -57,7 +56,14 @@ namespace CryptoHeist
             if (toasts.Count > 4) toasts.RemoveAt(0);
         }
 
+        /// <summary>Big centre-screen announcement for everyone in the match.</summary>
         public static void Banner(string text, Color c)
+        {
+            BannerLocal(text, c);
+            Net.TextBanner(text, c);
+        }
+
+        public static void BannerLocal(string text, Color c)
         {
             banner = new Msg { text = text, color = c, until = Time.time + 4.5f };
             Sfx.Play2D("beep", 0.6f);
@@ -112,6 +118,7 @@ namespace CryptoHeist
             {
                 label = new GUIStyle(GUI.skin.label) { wordWrap = false, richText = false, clipping = TextClipping.Overflow };
                 button = new GUIStyle(GUI.skin.button) { fontStyle = FontStyle.Bold };
+                field = new GUIStyle(GUI.skin.textField) { fontSize = 24, alignment = TextAnchor.MiddleLeft };
             }
             float s = Screen.height / H;
             GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
@@ -144,32 +151,63 @@ namespace CryptoHeist
         {
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            Box(new Rect(0, 0, W, H), new Color(0.02f, 0.03f, 0.06f, 0.55f));
-            Text(new Rect(0, 110, W, 120), "CRYPTO HEIST", 110, World.CoinColor, TextAnchor.MiddleCenter, true);
-            Text(new Rect(0, 235, W, 50), "COPS  vs  ROBBERS   -   6v6 team PvP on the SpectreCoin economy", 30, Color.white, TextAnchor.MiddleCenter);
-
+            Box(new Rect(0, 0, W, H), new Color(0.02f, 0.03f, 0.06f, 0.6f));
+            Text(new Rect(0, 60, W, 120), "CRYPTO HEIST", 104, World.CoinColor, TextAnchor.MiddleCenter, true);
+            Text(new Rect(0, 178, W, 44), "COPS  vs  ROBBERS   -   online 6v6, hack wallets, build a base, mine SpectreCoin", 28, Color.white, TextAnchor.MiddleCenter);
             float cx = W / 2f;
-            GUI.backgroundColor = World.CopColor;
-            if (Button(new Rect(cx - 430, 330, 400, 130), "PLAY AS COP\ntase, arrest, raid the hideout", 26)) gm.StartMatch(Team.Cops);
-            GUI.backgroundColor = World.RobberColor;
-            if (Button(new Rect(cx + 30, 330, 400, 130), "PLAY AS ROBBER\nhack ATMs, crack the vault", 26)) gm.StartMatch(Team.Robbers);
-            GUI.backgroundColor = Color.white;
 
+            if (Net.Connecting || Net.IsClient)
+            {
+                Text(new Rect(0, 400, W, 50), Net.status, 34, World.HackColor, TextAnchor.MiddleCenter, true);
+                if (Button(new Rect(cx - 150, 480, 300, 60), "CANCEL")) { Net.Stop(); Net.status = ""; }
+                return;
+            }
+
+            Text(new Rect(cx - 430, 246, 160, 44), "Your name", 24, Color.white, TextAnchor.MiddleLeft);
+            playerName = GUI.TextField(new Rect(cx - 270, 246, 300, 44), playerName, 16, field);
+
+            // Host / single player.
+            Box(new Rect(cx - 450, 306, 900, 196), new Color(1, 1, 1, 0.05f));
+            Text(new Rect(cx - 430, 312, 860, 30), "START A GAME   (friends can join you at any time - bots fill the empty slots)", 20, World.CoinColor, TextAnchor.MiddleLeft, true);
+            GUI.backgroundColor = World.CopColor;
+            if (Button(new Rect(cx - 430, 350, 420, 96), "PLAY AS COP\ntase, arrest, raid their bases", 24)) gm.StartMatch(Team.Cops);
+            GUI.backgroundColor = World.RobberColor;
+            if (Button(new Rect(cx + 10, 350, 420, 96), "PLAY AS ROBBER\nskim wallets, crack the vault", 24)) gm.StartMatch(Team.Robbers);
+            GUI.backgroundColor = Color.white;
             string[] diff = { "EASY", "NORMAL", "HARD" };
-            if (Button(new Rect(cx - 160, 485, 320, 50), "Bot difficulty: " + diff[gm.difficulty], 22)) gm.difficulty = (gm.difficulty + 1) % 3;
+            if (Button(new Rect(cx - 150, 454, 300, 40), "Bot difficulty: " + diff[gm.difficulty], 19)) gm.difficulty = (gm.difficulty + 1) % 3;
+
+            // Join.
+            Box(new Rect(cx - 450, 514, 900, 112), new Color(1, 1, 1, 0.05f));
+            Text(new Rect(cx - 430, 520, 860, 30), "JOIN A FRIEND   (type the host's IP address - port " + Net.Port + ")", 20, World.HackColor, TextAnchor.MiddleLeft, true);
+            joinAddress = GUI.TextField(new Rect(cx - 430, 560, 330, 50), joinAddress, 64, field);
+            GUI.backgroundColor = World.TeamColor(joinTeam);
+            if (Button(new Rect(cx - 90, 560, 220, 50), "Team: " + World.TeamName(joinTeam), 20)) joinTeam = World.Other(joinTeam);
+            GUI.backgroundColor = Color.white;
+            if (Button(new Rect(cx + 140, 560, 290, 50), "JOIN GAME", 24)) { menuError = ""; Net.Connect(joinAddress, CleanName(), joinTeam); }
+
+            string note = menuError.Length > 0 ? menuError : Net.status;
+            if (note.Length > 0) Text(new Rect(0, 632, W, 30), note, 21, new Color(1f, 0.55f, 0.4f), TextAnchor.MiddleCenter, true);
 
             string[] lines =
             {
-                "WASD move   Shift sprint   Space jump   Mouse aim   LMB fire   RMB zoom   R reload   1-6 / wheel weapons",
-                "Q  HACKING DEVICE - aim at an enemy, ATM, turret, car, rig or the vault door, then type the arrow-key code",
-                "E  interact / drive / arrest tased robbers      G  build mode (LMB place, R wall/ramp)      H  medkit",
-                "B  shop (prices in USD, paid in SPC - buy when the coin is up)      L  blockchain explorer      Tab  scoreboard",
-                "",
-                "Most SPC when the clock hits zero wins. The last 4 minutes are a shrinking LOCKDOWN zone.",
+                "WASD move   Shift sprint   Space jump   LMB fire   RMB zoom   R reload   1-9 / wheel weapons   H medkit",
+                "Q  HACKING DEVICE - get within 10 m of an enemy and HOLD LMB to skim 25% of their wallet. Also drains rigs, ATMs, door locks, turrets",
+                "G  BUILD - walls, metal walls, locked doors, roofs, ramps, MINING RIGS and AUTO-TURRETS (wheel or R to switch, LMB to place)",
+                "B  SHOP - guns, C4, rockets, GPUs, rig and turret kits, hacking upgrades (USD prices, paid in SPC)      E interact / drive / arrest",
+                "L  blockchain explorer      Tab  scoreboard      Esc  pause",
+                "Buy a rig kit and GPUs, wall them in, and collect what they mine. Raid enemy bases with C4, rockets or a hacked door lock.",
             };
             for (int i = 0; i < lines.Length; i++)
-                Text(new Rect(0, 590 + i * 38, W, 36), lines[i], 23, i == 1 ? World.HackColor : new Color(0.85f, 0.88f, 0.95f), TextAnchor.MiddleCenter);
-            Text(new Rect(0, H - 60, W, 30), "SPC is a simulated in-game currency. No real crypto, wallets or networks are involved.", 18, Color.gray, TextAnchor.MiddleCenter);
+                Text(new Rect(0, 678 + i * 36, W, 34), lines[i], 21, i == 1 ? World.HackColor : (i == 5 ? World.CoinColor : new Color(0.85f, 0.88f, 0.95f)), TextAnchor.MiddleCenter);
+            Text(new Rect(0, H - 150, W, 28), "Internet play: the host forwards TCP port " + Net.Port + " on their router, or everyone joins the same VPN (Tailscale, ZeroTier, Hamachi).", 18, Color.gray, TextAnchor.MiddleCenter);
+            Text(new Rect(0, H - 50, W, 28), "SPC is a simulated in-game currency. No real crypto, wallets or blockchains are involved.", 17, Color.gray, TextAnchor.MiddleCenter);
+        }
+
+        public static string CleanName()
+        {
+            string n = (playerName ?? "").Trim();
+            return n.Length == 0 ? "Player" : n;
         }
 
         void DrawOver(GameManager gm)
@@ -187,15 +225,26 @@ namespace CryptoHeist
             if (p != null)
                 Text(new Rect(0, 420, W, 40), "You: " + p.kills + " takedowns   " + p.deaths + " deaths   " + p.arrests + " arrests   " + p.hacks + " hacks   wallet " + Spc(p.spc), 26, Color.white, TextAnchor.MiddleCenter);
             DrawScoreTable(new Rect(W / 2 - 520, 490, 1040, 380));
-            if (Button(new Rect(W / 2 - 170, 900, 340, 70), "BACK TO MENU")) gm.Restart();
+            if (Net.IsClient)
+            {
+                Text(new Rect(0, 880, W, 30), "Waiting for the host to start the next match...", 22, Color.white, TextAnchor.MiddleCenter);
+                if (Button(new Rect(W / 2 - 150, 920, 300, 60), "LEAVE")) gm.QuitToMenu();
+            }
+            else
+            {
+                if (Button(new Rect(W / 2 - 330, 900, 320, 70), "PLAY AGAIN")) gm.PlayAgain();
+                if (Button(new Rect(W / 2 + 10, 900, 320, 70), "QUIT TO MENU")) gm.QuitToMenu();
+            }
         }
 
         void DrawPause(GameManager gm)
         {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
             Box(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.6f));
-            Text(new Rect(0, 300, W, 90), "PAUSED", 80, Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(0, 300, W, 90), Net.mode == Net.Mode.Offline || (Net.IsHost && Net.RemotePlayers == 0) ? "PAUSED" : "MENU (the match keeps running)", 70, Color.white, TextAnchor.MiddleCenter, true);
             if (Button(new Rect(W / 2 - 170, 450, 340, 70), "RESUME")) gm.SetPaused(false);
-            if (Button(new Rect(W / 2 - 170, 540, 340, 70), "QUIT TO MENU")) gm.Restart();
+            if (Button(new Rect(W / 2 - 170, 540, 340, 70), Net.IsClient ? "LEAVE GAME" : "QUIT TO MENU")) gm.QuitToMenu();
         }
 
         // ------------------------------------------------------------------ top bar, minimap, feed
@@ -208,12 +257,15 @@ namespace CryptoHeist
             Text(new Rect(cx - 320, 36, 240, 34), Spc(Economy.TeamScore[0]), 28, Color.white, TextAnchor.UpperLeft, true);
             Text(new Rect(cx + 80, 14, 240, 34), "ROBBERS", 20, World.RobberColor, TextAnchor.UpperRight, true);
             Text(new Rect(cx + 80, 36, 240, 34), Spc(Economy.TeamScore[1]), 28, Color.white, TextAnchor.UpperRight, true);
-            bool late = gm.storm != null && gm.storm.Active;
-            Text(new Rect(cx - 80, 14, 160, 60), Raids.Clock(gm.timeLeft), 44, late ? new Color(0.8f, 0.4f, 1f) : Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(cx - 80, 14, 160, 60), Raids.Clock(gm.timeLeft), 44, gm.timeLeft < 60 ? new Color(1f, 0.5f, 0.3f) : Color.white, TextAnchor.MiddleCenter, true);
+            Text(new Rect(0, 82, W, 30), Raids.I.Objective(p.team), 22, new Color(1f, 0.95f, 0.8f), TextAnchor.MiddleCenter, true);
 
-            string obj = late && !gm.storm.Inside(p.transform.position) ? "!! OUTSIDE THE LOCKDOWN ZONE - get back inside !!" : Raids.I.Objective(p.team);
-            if (late && gm.storm.Inside(p.transform.position)) obj = "LOCKDOWN closing in  |  " + obj;
-            Text(new Rect(0, 82, W, 30), obj, 22, new Color(1f, 0.95f, 0.8f), TextAnchor.MiddleCenter, true);
+            if (Net.IsHost)
+                Text(new Rect(20, 146, 900, 24), "HOSTING  " + (Net.hostAddresses.Length > 0 ? "IP " + Net.hostAddresses + "  " : "") + "port " + Net.Port + "   players online: " + (Net.RemotePlayers + 1), 17, World.HackColor);
+            else if (Net.IsClient)
+                Text(new Rect(20, 146, 900, 24), "ONLINE - connected to host", 17, World.HackColor);
+            else if (Net.status.Length > 0)
+                Text(new Rect(20, 146, 900, 24), Net.status, 17, Color.gray);
 
             // Market ticker with sparkline.
             Rect t = new Rect(20, 20, 330, 92);
@@ -258,6 +310,8 @@ namespace CryptoHeist
             foreach (var atm in city.atms) Dot(r, atm.transform.position, 5, atm.Ready ? World.HackColor : new Color(0.4f, 0.1f, 0.1f));
             foreach (var l in Raids.I.loot)
                 if (l.state == Loot.S.Dropped || l.state == Loot.S.Carried) Dot(r, l.transform.position, 6, World.CoinColor);
+            foreach (var d2 in city.dealers) Dot(r, d2, 6, new Color(1f, 0.45f, 0.2f));
+            foreach (var rig in World.Rigs) if (rig.team == p.team) Dot(r, rig.transform.position, 6, Color.green);
             foreach (var v in World.Vehicles) Dot(r, v.transform.position, 4, new Color(0.7f, 0.7f, 0.7f));
             foreach (var d in World.Drops) Dot(r, d.transform.position, 4, World.CoinColor);
             if (Raids.I.crate != null) Dot(r, Raids.I.crate.transform.position, 9, new Color(0.4f, 0.75f, 1f));
@@ -273,22 +327,13 @@ namespace CryptoHeist
                 else if (a.revealTimer > 0 || a.firedTimer > 0) Dot(r, a.transform.position, 7, Color.red);
             }
 
-            if (gm.storm != null && gm.storm.Active)
-            {
-                for (int i = 0; i < 72; i++)
-                {
-                    float ang = i / 72f * Mathf.PI * 2f;
-                    Dot(r, gm.storm.center + new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang)) * gm.storm.radius, 3, new Color(0.8f, 0.4f, 1f));
-                }
-            }
-
             // Player marker with a heading tail.
             Vector3 pos = p.transform.position;
             Vector3 fwd = Quaternion.Euler(0, p.vehicle != null ? p.vehicle.transform.eulerAngles.y : p.yaw, 0) * Vector3.forward;
             for (int i = 1; i <= 4; i++) Dot(r, pos + fwd * i * 5f, 3, Color.white);
             Dot(r, pos, 9, Color.white);
 
-            Text(new Rect(r.x, r.yMax + 6, r.width, 22), "gold VAULT   blue STATION   red HIDEOUT", 15, Color.gray, TextAnchor.UpperCenter);
+            Text(new Rect(r.x, r.yMax + 6, r.width, 22), "gold VAULT  blue STATION  red HIDEOUT  orange DEALER  green YOUR RIGS", 15, Color.gray, TextAnchor.UpperCenter);
         }
 
         void DrawFeed()
@@ -314,6 +359,8 @@ namespace CryptoHeist
             Bar(new Rect(x, y + 26, 400, 30), p.hp / 100f, p.hp > 35 ? new Color(0.35f, 0.9f, 0.4f) : new Color(1f, 0.3f, 0.25f), new Color(0, 0, 0, 0.6f));
             Text(new Rect(x + 8, y + 27, 200, 28), Mathf.CeilToInt(Mathf.Max(0, p.hp)) + " HP   " + Mathf.CeilToInt(p.shield) + " SH", 19, Color.white, TextAnchor.MiddleLeft, true);
 
+            Box(new Rect(x - 8, y - 76, 420, 30), new Color(0, 0, 0, 0.4f));
+            Text(new Rect(x, y - 74, 400, 24), "GPUs " + p.gpus + "    Rig kits " + p.rigKits + "    Turret kits " + p.turretKits + "    Skim " + Mathf.RoundToInt(p.StealPct * 100f) + "%", 18, World.HackColor);
             string extras = "Medkits " + p.medkits + " [H]    Mats " + p.mats + " [G]    Firewall " + p.firewall;
             Text(new Rect(x, y + 62, 400, 24), extras, 18, Color.white);
             if (p.team == Team.Robbers)
@@ -324,8 +371,8 @@ namespace CryptoHeist
             }
             else
                 Text(new Rect(x, y + 88, 400, 30), "Arrests " + p.arrests + "    Warrant " + Mathf.RoundToInt(Raids.I.warrant) + "%", 20, World.CopColor, TextAnchor.UpperLeft, true);
-            if (p.carried.Count > 0)
-                Text(new Rect(0, H - 250, W, 34), "CARRYING " + p.carried.Count + " COLD WALLET" + (p.carried.Count > 1 ? "S" : "") + " - deliver to the HIDEOUT stash server", 26, World.CoinColor, TextAnchor.MiddleCenter, true);
+            if (p.CarriedCount > 0)
+                Text(new Rect(0, H - 250, W, 34), "CARRYING " + p.CarriedCount + " COLD WALLET" + (p.CarriedCount > 1 ? "S" : "") + " - deliver to the HIDEOUT stash server", 26, World.CoinColor, TextAnchor.MiddleCenter, true);
         }
 
         void DrawWeapons(Actor p)
@@ -339,7 +386,9 @@ namespace CryptoHeist
                 Box(new Rect(x, y - 4, 410, sel ? 50 : 32), new Color(rc.r * 0.3f, rc.g * 0.3f, rc.b * 0.3f, sel ? 0.8f : 0.45f));
                 Box(new Rect(x, y - 4, 6, sel ? 50 : 32), rc);
                 string ammo = w.def.taser ? w.mag + " / inf" : w.mag + " / " + w.reserve;
-                if (w.Reloading) ammo = "RELOADING";
+                if (w.def.hack) ammo = p.hackCooldown > 0 ? p.hackCooldown.ToString("0.0") + "s" : "READY";
+                else if (w.def.c4) ammo = "x " + w.mag;
+                else if (w.Reloading) ammo = "RELOADING";
                 Text(new Rect(x + 14, y - 2, 280, 44), (i + 1) + "  " + w.def.name, sel ? 24 : 18, sel ? Color.white : new Color(0.8f, 0.8f, 0.8f), TextAnchor.MiddleLeft, sel);
                 Text(new Rect(x + 230, y - 2, 170, 44), ammo, sel ? 26 : 18, Color.white, TextAnchor.MiddleRight, sel);
                 y -= sel ? 56 : 38;
@@ -372,11 +421,11 @@ namespace CryptoHeist
                 }
             }
             if (pc.buildMode)
-                Text(new Rect(0, cy + 60, W, 30), "BUILD: " + (pc.buildKind == 0 ? "WALL" : "RAMP") + "   LMB place (" + p.mats + " mats)   R switch   RMB exit", 22, new Color(0.3f, 0.8f, 1f), TextAnchor.MiddleCenter, true);
-            else if (pc.hack == null && pc.hackCandidate != null)
-                Text(new Rect(0, cy + 40, W, 30), "[Q] HACK  " + pc.hackCandidate.HackName, 24, World.HackColor, TextAnchor.MiddleCenter, true);
-            else if (pc.hack == null && p.hackCooldown > 0)
-                Text(new Rect(0, cy + 40, W, 30), "device recharging " + p.hackCooldown.ToString("0.0"), 18, Color.gray, TextAnchor.MiddleCenter);
+            {
+                int k = pc.buildKind;
+                string have = k == BuildPiece.RigKit ? p.rigKits + " kits" : (k == BuildPiece.TurretKit ? p.turretKits + " kits" : BuildPiece.Cost[k] + " of your " + p.mats + " mats");
+                Text(new Rect(0, cy + 60, W, 30), "BUILD: " + BuildPiece.Names[k] + "  (" + have + ")    LMB place    wheel / R next piece    RMB exit", 22, new Color(0.3f, 0.8f, 1f), TextAnchor.MiddleCenter, true);
+            }
 
             if (!string.IsNullOrEmpty(prompt))
             {
@@ -387,29 +436,28 @@ namespace CryptoHeist
 
         // ------------------------------------------------------------------ hacking
 
-        static readonly string[] Arrow = { "^", ">", "v", "<" };
-        static readonly string[] ArrowName = { "UP", "RIGHT", "DOWN", "LEFT" };
-
         void DrawHack(Actor p)
         {
             var pc = PlayerController.I;
-            if (pc != null && pc.hack != null)
+            var held = p.Weapon;
+            if (pc != null && held != null && held.def.hack && !p.dead && !pc.buildMode && p.vehicle == null)
             {
-                var h = pc.hack;
-                float w = 120f * h.seq.Length + 60f, x = W / 2f - w / 2f, y = H * 0.62f;
-                Box(new Rect(x, y, w, 220), new Color(0, 0.08f, 0.06f, 0.88f));
-                Box(new Rect(x, y, w, 4), World.HackColor);
-                Text(new Rect(x, y + 10, w, 30), "BREACHING  " + h.target.HackName, 24, World.HackColor, TextAnchor.MiddleCenter, true);
-                for (int i = 0; i < h.seq.Length; i++)
+                float cx = W / 2f, y = H / 2f + 44f;
+                if (pc.linkTarget != null)
                 {
-                    Rect cell = new Rect(x + 30 + i * 120, y + 52, 110, 110);
-                    bool done = i < h.index, now = i == h.index;
-                    Box(cell, done ? new Color(0.1f, 0.6f, 0.4f, 0.9f) : (now ? new Color(0.9f, 0.8f, 0.2f, 0.9f) : new Color(0.15f, 0.2f, 0.2f, 0.9f)));
-                    Text(new Rect(cell.x, cell.y, cell.width, 80), Arrow[h.seq[i]], 64, now ? Color.black : Color.white, TextAnchor.MiddleCenter, true);
-                    Text(new Rect(cell.x, cell.y + 78, cell.width, 28), ArrowName[h.seq[i]], 18, now ? Color.black : Color.white, TextAnchor.MiddleCenter, true);
+                    Text(new Rect(0, y, W, 30), "LINKING  " + pc.linkTarget.HackName, 24, World.HackColor, TextAnchor.MiddleCenter, true);
+                    Bar(new Rect(cx - 220, y + 36, 440, 20), pc.linkProgress, World.HackColor, new Color(0, 0, 0, 0.7f));
+                    Text(new Rect(0, y + 60, W, 24), "keep holding - stay close and in sight", 17, Color.gray, TextAnchor.MiddleCenter);
                 }
-                Bar(new Rect(x + 30, y + 174, w - 60, 16), h.timeLeft / h.total, h.timeLeft < 2f ? Color.red : World.HackColor, new Color(0, 0, 0, 0.7f));
-                Text(new Rect(x, y + 192, w, 24), "Type the ARROW KEYS in order.  Stay in range and in sight.  Q cancels.", 17, Color.gray, TextAnchor.MiddleCenter);
+                else if (p.hackCooldown > 0)
+                    Text(new Rect(0, y, W, 28), "device recharging " + p.hackCooldown.ToString("0.0") + "s", 20, Color.gray, TextAnchor.MiddleCenter);
+                else if (pc.hackCandidate != null)
+                {
+                    bool wallet = pc.hackCandidate is Actor;
+                    Text(new Rect(0, y, W, 30), "[HOLD LMB]  " + (wallet ? "SKIM " + Mathf.RoundToInt(p.StealPct * 100f) + "% of " : "HACK ") + pc.hackCandidate.HackName, 24, World.HackColor, TextAnchor.MiddleCenter, true);
+                }
+                else
+                    Text(new Rect(0, y, W, 28), "HACKING DEVICE - get within " + Mathf.RoundToInt(p.HackRange) + " m of an enemy, rig, ATM, door lock or turret", 19, Color.gray, TextAnchor.MiddleCenter);
             }
 
             if (p.hackedBy != null && !p.dead)
@@ -417,9 +465,9 @@ namespace CryptoHeist
                 bool blink = Mathf.Repeat(Time.time * 4f, 1f) < 0.6f;
                 float y = 190;
                 Box(new Rect(W / 2 - 380, y, 760, 74), new Color(0.4f, 0, 0, blink ? 0.85f : 0.6f));
-                Text(new Rect(W / 2 - 380, y + 4, 760, 34), "INTRUSION: " + p.hackedBy.displayName + " is hacking your wallet!", 26, Color.white, TextAnchor.MiddleCenter, true);
+                Text(new Rect(W / 2 - 380, y + 4, 760, 34), "INTRUSION: " + p.hackedBy.displayName + " is skimming your wallet!", 26, Color.white, TextAnchor.MiddleCenter, true);
                 Bar(new Rect(W / 2 - 340, y + 42, 680, 12), p.hackedProgress, Color.red, new Color(0, 0, 0, 0.7f));
-                Text(new Rect(W / 2 - 380, y + 52, 760, 22), "break line of sight, get out of range, or take them down", 16, Color.white, TextAnchor.MiddleCenter);
+                Text(new Rect(W / 2 - 380, y + 52, 760, 22), "get more than " + Mathf.RoundToInt(p.hackedBy.HackRange) + " m away, break line of sight, or take them down", 16, Color.white, TextAnchor.MiddleCenter);
             }
             if (p.jamTimer > 0 && !p.dead)
                 Text(new Rect(0, H / 2 - 120, W, 30), "WEAPONS JAMMED " + p.jamTimer.ToString("0.0") + "s", 26, Color.red, TextAnchor.MiddleCenter, true);
@@ -487,11 +535,17 @@ namespace CryptoHeist
                 if (!mate && a.revealTimer <= 0) continue;
                 Tag(cam, s, a.transform.position + Vector3.up * 2.25f, mate ? a.displayName : "SPOTTED " + a.displayName, mate ? World.TeamColor(a.team) : Color.red, 16, 90f);
             }
+            foreach (var rig in World.Rigs)
+            {
+                if (rig.team == p.team) Tag(cam, s, rig.transform.position + Vector3.up * 2f, "RIG " + rig.gpus + "/" + PlayerRig.MaxGpus + "  " + rig.stored.ToString("0.0") + " SPC", Color.green, 16, 70f);
+                else Tag(cam, s, rig.transform.position + Vector3.up * 2f, "ENEMY RIG  " + rig.stored.ToString("0.0") + " SPC", Color.red, 16, 22f);
+            }
             var city = City.I;
             Tag(cam, s, city.bankCenter + Vector3.up * 9f, "CRYPTO VAULT", World.CoinColor, 18, 600f);
             Tag(cam, s, city.stationCenter + Vector3.up * 9f, "POLICE STATION", World.CopColor, 18, 600f);
             Tag(cam, s, city.hideoutCenter + Vector3.up * 9f, "HIDEOUT", World.RobberColor, 18, 600f);
             if (Raids.I.crate != null) Tag(cam, s, Raids.I.crate.transform.position + Vector3.up * 3f, "SUPPLY DROP", new Color(0.4f, 0.75f, 1f), 18, 600f);
+            foreach (var dp in city.dealers) Tag(cam, s, dp + Vector3.up * 3.2f, "ARMS DEALER", new Color(1f, 0.45f, 0.2f), 16, 90f);
             foreach (var l in Raids.I.loot)
                 if (l.state == Loot.S.Dropped) Tag(cam, s, l.transform.position + Vector3.up, "COLD WALLET", World.CoinColor, 16, 120f);
         }
@@ -540,71 +594,31 @@ namespace CryptoHeist
 
         // ------------------------------------------------------------------ shop
 
-        static void BuildShop()
-        {
-            shop = new List<ShopItem>();
-            foreach (var def in Weapons.Lootable)
-            {
-                var d = def;
-                shop.Add(new ShopItem
-                {
-                    name = d.name, usd = d.priceUsd,
-                    desc = d.damage + " dmg" + (d.pellets > 1 ? " x" + d.pellets : "") + ", " + d.mag + " rounds" + (d.auto ? ", full auto" : ""),
-                    blocked = a => { foreach (var w in a.weapons) if (w.def == d) return "OWNED"; return a.weapons.Count >= 6 ? "FULL" : null; },
-                    apply = a => { a.GiveWeapon(d, 0); a.Select(a.weapons.Count - 1); }
-                });
-            }
-            shop.Add(new ShopItem { name = "Ammo crate", usd = 200, desc = "Refill reserve ammo for every weapon",
-                blocked = a => null, apply = a => { foreach (var w in a.weapons) w.reserve = Mathf.Max(w.reserve, w.def.mag * 5); } });
-            shop.Add(new ShopItem { name = "Rarity upgrade", usd = 1500, desc = "+15% damage on the weapon in your hands",
-                blocked = a => a.Weapon == null || a.Weapon.def.taser ? "N/A" : (a.Weapon.rarity >= 3 ? "MAX" : null),
-                apply = a => { a.Weapon.rarity++; a.RefreshGunModel(); } });
-            shop.Add(new ShopItem { name = "Shield cell", usd = 400, desc = "+50 shield",
-                blocked = a => a.shield >= 100 ? "FULL" : null, apply = a => a.shield = Mathf.Min(100, a.shield + 50) });
-            shop.Add(new ShopItem { name = "Medkit", usd = 300, desc = "Heal 60 HP with H",
-                blocked = a => a.medkits >= 5 ? "MAX" : null, apply = a => a.medkits++ });
-            shop.Add(new ShopItem { name = "Build materials x10", usd = 250, desc = "Walls and ramps (G)",
-                blocked = a => null, apply = a => a.mats += 10 });
-            shop.Add(new ShopItem { name = "Firewall x2", usd = 500, desc = "Blocks the next 2 wallet hacks and backfires on the hacker",
-                blocked = a => a.firewall >= 4 ? "MAX" : null, apply = a => a.firewall += 2 });
-            shop.Add(new ShopItem { name = "Signal booster", usd = 800, desc = "Hacking device range +8m",
-                blocked = a => a.hackRangeLvl >= 3 ? "MAX" : null, apply = a => a.hackRangeLvl++ });
-            shop.Add(new ShopItem { name = "Decryptor chip", usd = 900, desc = "Every breach code is one key shorter",
-                blocked = a => a.hackSpeedLvl >= 2 ? "MAX" : null, apply = a => a.hackSpeedLvl++ });
-        }
-
         void DrawShop(Actor p)
         {
-            if (shop == null) BuildShop();
-            Rect r = new Rect(W / 2 - 480, 150, 960, 780);
-            Box(r, new Color(0.04f, 0.05f, 0.08f, 0.94f));
+            var items = Shop.Items;
+            Rect r = new Rect(W / 2 - 560, 60, 1120, 130 + items.Count * 42);
+            Box(r, new Color(0.04f, 0.05f, 0.08f, 0.95f));
             Box(new Rect(r.x, r.y, r.width, 5), World.CoinColor);
-            Text(new Rect(r.x + 24, r.y + 14, 600, 40), p.team == Team.Cops ? "POLICE REQUISITION" : "DARK-WEB MARKET", 32, World.CoinColor, TextAnchor.UpperLeft, true);
-            Text(new Rect(r.x + 24, r.y + 56, 900, 28), "Wallet " + Spc(p.spc) + "    1 SPC = $" + Economy.Price.ToString("0.00") + "    Prices are in USD - SPC cost moves with the market.", 19, Color.white);
-            float y = r.y + 100;
-            foreach (var item in shop)
+            Text(new Rect(r.x + 24, r.y + 12, 600, 40), p.team == Team.Cops ? "POLICE REQUISITION" : "DARK-WEB MARKET", 30, World.CoinColor, TextAnchor.UpperLeft, true);
+            Text(new Rect(r.x + 24, r.y + 52, 1000, 28), "Wallet " + Spc(p.spc) + "    1 SPC = $" + Economy.Price.ToString("0.00") + "    Prices are in USD - the SPC cost moves with the market.", 19, Color.white);
+            float y = r.y + 92;
+            for (int i = 0; i < items.Count; i++)
             {
+                var item = items[i];
                 float cost = Economy.UsdToSpc(item.usd);
                 string why = item.blocked(p);
                 bool afford = p.spc >= cost;
-                Box(new Rect(r.x + 20, y, r.width - 40, 54), new Color(1, 1, 1, 0.05f));
-                Text(new Rect(r.x + 32, y + 2, 420, 28), item.name, 22, Color.white, TextAnchor.UpperLeft, true);
-                Text(new Rect(r.x + 32, y + 28, 560, 24), item.desc, 16, Color.gray);
-                Text(new Rect(r.x + 560, y, 200, 54), "$" + item.usd.ToString("0") + "  =  " + cost.ToString("0.00") + " SPC", 19, afford ? World.CoinColor : new Color(1f, 0.4f, 0.35f), TextAnchor.MiddleRight, true);
+                Box(new Rect(r.x + 20, y, r.width - 40, 38), new Color(1, 1, 1, i % 2 == 0 ? 0.06f : 0.03f));
+                Text(new Rect(r.x + 32, y, 260, 38), item.name, 20, Color.white, TextAnchor.MiddleLeft, true);
+                Text(new Rect(r.x + 290, y, 420, 38), item.desc, 15, Color.gray, TextAnchor.MiddleLeft);
+                Text(new Rect(r.x + 700, y, 230, 38), "$" + item.usd.ToString("0") + " = " + cost.ToString("0.00") + " SPC", 18, afford ? World.CoinColor : new Color(1f, 0.4f, 0.35f), TextAnchor.MiddleRight, true);
                 GUI.enabled = why == null && afford;
-                if (Button(new Rect(r.x + r.width - 180, y + 7, 150, 40), why ?? (afford ? "BUY" : "TOO POOR"), 18))
-                {
-                    if (Economy.Spend(p, cost, "Shop: " + item.name))
-                    {
-                        item.apply(p);
-                        Sfx.Play2D("coin");
-                        Toast("Bought " + item.name, World.CoinColor);
-                    }
-                }
+                if (Button(new Rect(r.x + r.width - 170, y + 3, 140, 32), why ?? (afford ? "BUY" : "TOO POOR"), 16)) Net.DoBuy(p, i);
                 GUI.enabled = true;
-                y += 60;
+                y += 42;
             }
-            Text(new Rect(r.x, r.yMax - 34, r.width, 26), "B or Esc to close", 17, Color.gray, TextAnchor.MiddleCenter);
+            Text(new Rect(r.x, r.yMax - 32, r.width, 26), "B or Esc to close", 17, Color.gray, TextAnchor.MiddleCenter);
         }
 
         // ------------------------------------------------------------------ block explorer
@@ -615,7 +629,7 @@ namespace CryptoHeist
             Box(r, new Color(0.02f, 0.05f, 0.05f, 0.95f));
             Box(new Rect(r.x, r.y, r.width, 5), World.HackColor);
             Text(new Rect(r.x + 24, r.y + 14, 800, 40), "SPECTRECOIN BLOCK EXPLORER", 32, World.HackColor, TextAnchor.UpperLeft, true);
-            Text(new Rect(r.x + 24, r.y + 56, 1000, 26), "Height " + Economy.Chain[Economy.Chain.Count - 1].index + "    mempool " + Economy.Pending.Count + " tx    every payment, theft and seizure in the match is mined into a SHA-256 block", 18, Color.white);
+            Text(new Rect(r.x + 24, r.y + 56, 1000, 26), "Height " + Economy.Chain[Economy.Chain.Count - 1].index + "    mempool " + (Net.IsClient ? Economy.NetPending : Economy.Pending.Count) + " tx    every payment, theft and seizure in the match is mined into a SHA-256 block", 18, Color.white);
             float y = r.y + 96;
             for (int i = Economy.Chain.Count - 1; i >= 0 && y < r.yMax - 80; i--)
             {

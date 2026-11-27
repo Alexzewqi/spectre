@@ -89,13 +89,18 @@ namespace CryptoHeist
             if (gm == null || !gm.Playing) { if (alarm.isPlaying) alarm.Stop(); return; }
             float dt = Time.deltaTime;
 
+            // Alarm lights and siren follow the heist state on every machine.
+            bool ringing = heist == HeistState.Active;
+            if (ringing != alarm.isPlaying) { if (ringing) alarm.Play(); else alarm.Stop(); }
+            bool flash = ringing && Mathf.Repeat(Time.time * 2f, 1f) < 0.5f;
+            siren.sharedMaterial.color = flash ? Color.red : new Color(0.3f, 0, 0);
+            sirenLight.intensity = flash ? 3f : 0f;
+            if (!Net.Authority) return;
+
             // ---- heist
             if (heist == HeistState.Active)
             {
                 heistTimer -= dt;
-                bool flash = Mathf.Repeat(Time.time * 2f, 1f) < 0.5f;
-                siren.sharedMaterial.color = flash ? Color.red : new Color(0.3f, 0, 0);
-                sirenLight.intensity = flash ? 3f : 0f;
                 int open = LootIn(Loot.S.InVault) + LootIn(Loot.S.Carried) + LootIn(Loot.S.Dropped);
                 if (open == 0) EndHeist("Vault cleaned out");
                 else if (heistTimer <= 0) EndHeist("Vault lockdown");
@@ -133,11 +138,9 @@ namespace CryptoHeist
             if (nextCrate <= 0 && crate == null)
             {
                 nextCrate = 85f;
-                Vector3 p = City.I.RandomRoadPoint();
-                if (gm.storm != null && gm.storm.Active) p = gm.storm.RandomPointInside();
-                crate = SupplyCrate.Spawn(p);
+                Net.Spawn(Spawner.Crate, City.I.RandomRoadPoint(), 0, Team.Cops, 0, 0, "");
                 HUD.Banner("SUPPLY DROP INBOUND", new Color(0.4f, 0.75f, 1f));
-                Sfx.Play2D("drop");
+                Sfx.Play("drop", City.I.bankCenter + Vector3.up * 30f, 1f);
             }
         }
 
@@ -147,7 +150,6 @@ namespace CryptoHeist
             heist = HeistState.Active;
             heistTimer = 210f;
             City.I.vaultDoor.SetOpen(true);
-            alarm.Play();
             by.AddWanted(2);
             AddHeat(30f);
             Economy.Shock(-0.08f, "ALERT: crypto vault breached - SPC dips");
@@ -161,9 +163,6 @@ namespace CryptoHeist
             heist = HeistState.Cooldown;
             heistTimer = 110f;
             City.I.vaultDoor.SetOpen(false);
-            alarm.Stop();
-            sirenLight.intensity = 0f;
-            siren.sharedMaterial.color = new Color(0.3f, 0, 0);
             HUD.Banner("HEIST OVER - " + reason, World.CoinColor);
             Economy.Shock(0.06f, "Vault secured - markets recover");
         }
@@ -175,7 +174,6 @@ namespace CryptoHeist
             raidTimer = 150f;
             HUD.Banner("WARRANT ISSUED - POLICE RAID ON THE HIDEOUT", World.CopColor);
             HUD.Feed("RAID: cops - seize rigs and hack the stash server. Robbers - defend the hideout!", World.CopColor);
-            Sfx.Play2D("alarm", 0.4f);
         }
 
         void EndHideoutRaid(string reason)
@@ -192,106 +190,22 @@ namespace CryptoHeist
             if (hideoutRaid)
                 return t == Team.Cops
                     ? "RAID " + Clock(raidTimer) + " - seize mining rigs (E / hack) and hack the STASH SERVER"
-                    : "RAID " + Clock(raidTimer) + " - defend the hideout! Hack their turrets back";
+                    : "RAID " + Clock(raidTimer) + " - defend the hideout!";
             if (heist == HeistState.Active)
                 return t == Team.Robbers
                     ? "HEIST " + Clock(heistTimer) + " - grab cold wallets (" + LootIn(Loot.S.InVault) + " left) and run them to the hideout"
                     : "HEIST " + Clock(heistTimer) + " - stop the carriers, walk over dropped wallets to recover them";
             if (t == Team.Robbers)
                 return heist == HeistState.Ready
-                    ? "Hack the VAULT DOOR in the bank to start a heist  |  hack ATMs and cops for SPC"
-                    : "Vault restocking " + Clock(heistTimer) + "  |  hack ATMs and cops for SPC";
-            return "Patrol: tase + arrest robbers, secure ATMs  |  warrant " + Mathf.RoundToInt(warrant) + "%";
+                    ? "Hack the VAULT DOOR to start a heist  |  skim cops and ATMs  |  build a base and mine SPC"
+                    : "Vault restocking " + Clock(heistTimer) + "  |  skim cops and ATMs  |  build a base and mine SPC";
+            return "Tase + arrest robbers, skim their wallets, raid their bases  |  warrant " + Mathf.RoundToInt(warrant) + "%";
         }
 
         public static string Clock(float s)
         {
             int t = Mathf.Max(0, Mathf.CeilToInt(s));
             return (t / 60) + ":" + (t % 60).ToString("00");
-        }
-    }
-
-    /// <summary>The late-game lockdown zone: a shrinking safe circle, Battle-Royale style.</summary>
-    public class StormZone : MonoBehaviour
-    {
-        public Vector3 center;
-        public float radius = 400f;
-        public bool Active;
-        float startRadius, endRadius, t, duration, tick;
-
-        public static StormZone Create()
-        {
-            var g = Art.Empty("Lockdown", World.Root, Vector3.zero);
-            var s = g.gameObject.AddComponent<StormZone>();
-            const int seg = 64;
-            var verts = new Vector3[seg * 2 + 2];
-            var tris = new int[seg * 6];
-            for (int i = 0; i <= seg; i++)
-            {
-                float a = i / (float)seg * Mathf.PI * 2f;
-                verts[i * 2] = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                verts[i * 2 + 1] = new Vector3(Mathf.Cos(a), 1, Mathf.Sin(a));
-            }
-            for (int i = 0; i < seg; i++)
-            {
-                int o = i * 2;
-                tris[i * 6] = o; tris[i * 6 + 1] = o + 1; tris[i * 6 + 2] = o + 2;
-                tris[i * 6 + 3] = o + 1; tris[i * 6 + 4] = o + 3; tris[i * 6 + 5] = o + 2;
-            }
-            var mesh = new Mesh();
-            mesh.vertices = verts;
-            mesh.triangles = tris;
-            mesh.RecalculateBounds();
-            g.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = g.gameObject.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = Art.Unlit(new Color(0.65f, 0.2f, 1f, 0.28f));
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.enabled = false;
-            return s;
-        }
-
-        public void Begin(Vector3 c, float from, float to, float seconds)
-        {
-            center = c; startRadius = from; endRadius = to; duration = seconds; t = 0;
-            radius = from;
-            Active = true;
-            GetComponent<MeshRenderer>().enabled = true;
-        }
-
-        public bool Inside(Vector3 p, float margin = 0f)
-        {
-            if (!Active) return true;
-            p.y = 0;
-            Vector3 c = center; c.y = 0;
-            return (p - c).magnitude < radius - margin;
-        }
-
-        public Vector3 RandomPointInside()
-        {
-            Vector2 r = Random.insideUnitCircle * radius * 0.6f;
-            return new Vector3(center.x + r.x, 0, center.z + r.y);
-        }
-
-        void Update()
-        {
-            if (!Active || GameManager.I == null || !GameManager.I.Playing) return;
-            t += Time.deltaTime;
-            radius = Mathf.Lerp(startRadius, endRadius, Mathf.Clamp01(t / duration));
-            transform.position = new Vector3(center.x, -1f, center.z);
-            transform.localScale = new Vector3(radius, 90f, radius);
-            tick += Time.deltaTime;
-            if (tick >= 1f)
-            {
-                tick = 0;
-                float dmg = 4f + 8f * Mathf.Clamp01(t / duration);
-                foreach (var a in World.Actors)
-                    if (!a.dead && !Inside(a.transform.position))
-                    {
-                        a.invulnTimer = 0;
-                        a.shield = 0;                     // the lockdown field ignores shields
-                        a.TakeDamage(dmg, null, a.transform.position);
-                    }
-            }
         }
     }
 }

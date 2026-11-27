@@ -3,116 +3,295 @@ using UnityEngine;
 namespace CryptoHeist
 {
     /// <summary>
-    /// A humanoid built from primitives, with procedural walk / aim / stun / downed
-    /// animation. Cops get a uniform, cap and badge; robbers a hoodie and balaclava.
+    /// A stylised humanoid assembled from procedural meshes: tapered two-segment
+    /// limbs, shaped torso, head with face detail and team outfit. Cops wear a
+    /// uniform, tactical vest and cap; robbers a hoodie, balaclava and bandana.
+    /// All animation (walk, run, aim, idle, stun, downed) is procedural.
     /// </summary>
     public class CharacterModel : MonoBehaviour
     {
-        Transform armL, armR, legL, legR, body;
+        Transform body, torso, chest, head;
+        Transform thighL, thighR, kneeL, kneeR;
+        Transform shoulderL, shoulderR, elbowL, elbowR, mount;
         GameObject bag, gun;
-        Renderer gunRenderer;
-        float phase;
+        WeaponDef weapon;
+        int shownRarity = -1, hold;     // hold: 0 empty hands, 1 sidearm, 2 long gun, 3 gadget
+        float phase, clock;
 
-        static readonly Color[] Skin = { new Color(0.95f, 0.78f, 0.65f), new Color(0.75f, 0.55f, 0.4f), new Color(0.5f, 0.35f, 0.25f) };
+        const float HipY = 0.93f;
+
+        static readonly Color[] Skin = { new Color(0.96f, 0.8f, 0.68f), new Color(0.78f, 0.57f, 0.42f), new Color(0.5f, 0.35f, 0.26f), new Color(0.88f, 0.69f, 0.53f) };
         static readonly Color[] Accent = { new Color(1f, 0.2f, 0.3f), new Color(0.3f, 1f, 0.5f), new Color(1f, 0.8f, 0.1f), new Color(0.7f, 0.3f, 1f), new Color(0.2f, 0.9f, 1f), new Color(1f, 0.5f, 0.1f) };
+        static readonly Color[] Hoodie = { new Color(0.1f, 0.1f, 0.115f), new Color(0.15f, 0.2f, 0.16f), new Color(0.25f, 0.1f, 0.11f), new Color(0.12f, 0.14f, 0.23f) };
+        static readonly Color[] Hair = { new Color(0.12f, 0.09f, 0.07f), new Color(0.3f, 0.2f, 0.1f), new Color(0.05f, 0.05f, 0.05f) };
 
+        /// <summary>World position of the barrel tip of whatever is in hand.</summary>
         public Vector3 MuzzlePos
         {
-            get { return gun != null ? gun.transform.position + gun.transform.up * -0.25f : transform.position + Vector3.up * 1.4f; }
+            get
+            {
+                if (gun != null && weapon != null) return mount.TransformPoint(new Vector3(0, 0.03f, Models.MuzzleZ(weapon)));
+                return transform.position + Vector3.up * 1.4f;
+            }
         }
+
+        // ------------------------------------------------------------------ construction
 
         public static CharacterModel Create(Transform parent, Team team, int variant)
         {
             var root = Art.Empty("Model", parent, Vector3.zero);
             var m = root.gameObject.AddComponent<CharacterModel>();
-            m.body = Art.Empty("Body", root, Vector3.zero);
-            Transform b = m.body;
-
+            if (variant < 0) variant = -variant;
             bool cop = team == Team.Cops;
-            Material top = Art.Lit(cop ? new Color(0.1f, 0.16f, 0.42f) : new Color(0.09f, 0.09f, 0.1f));
-            Material pants = Art.Lit(cop ? new Color(0.07f, 0.09f, 0.2f) : new Color(0.2f, 0.2f, 0.22f));
-            Material skin = Art.Lit(Skin[variant % Skin.Length]);
-            Material shoe = Art.Lit(new Color(0.05f, 0.05f, 0.05f));
-            Color accent = Accent[variant % Accent.Length];
+            float b = 0.95f + (variant % 3) * 0.05f;          // build: slim, average, broad
+            float T = -HipY;                                   // torso parts are placed relative to the hip pivot
 
-            // Torso and head.
-            Art.Box(b, new Vector3(0, 1.2f, 0), new Vector3(0.52f, 0.62f, 0.28f), top, false);
-            Art.Box(b, new Vector3(0, 0.88f, 0), new Vector3(0.48f, 0.12f, 0.27f), Art.Lit(new Color(0.12f, 0.1f, 0.08f)), false);
-            Art.Ball(b, new Vector3(0, 1.68f, 0), new Vector3(0.3f, 0.32f, 0.3f), cop ? skin : Art.Lit(new Color(0.06f, 0.06f, 0.07f)));
+            Color skinC = Skin[variant % Skin.Length];
+            Color accentC = Accent[variant % Accent.Length];
+            Material skin = Art.Lit(skinC);
+            Material top = Art.Lit(cop ? new Color(0.11f, 0.17f, 0.4f) : Hoodie[variant % Hoodie.Length]);
+            Material pants = Art.Lit(cop ? new Color(0.07f, 0.09f, 0.2f) : (variant % 2 == 0 ? new Color(0.17f, 0.17f, 0.2f) : new Color(0.13f, 0.18f, 0.29f)));
+            Material black = Art.Lit(new Color(0.05f, 0.05f, 0.06f));
+            Material dark = Art.Lit(new Color(0.1f, 0.1f, 0.12f));
+            Material hands = cop ? skin : black;
+            Material accent = Art.Lit(accentC);
+
+            m.body = Art.Empty("Body", root, Vector3.zero);
+            m.torso = Art.Empty("Torso", m.body, new Vector3(0, HipY, 0));
+            Transform t = m.torso;
+
+            // ---- core
+            Meshes.RBox(m.body, new Vector3(0, HipY, 0), new Vector3(0.34f * b, 0.19f, 0.2f), pants, 0.05f);
+            Meshes.RBox(t, new Vector3(0, 1.08f + T, 0), new Vector3(0.33f * b, 0.2f, 0.19f), top, 0.05f);
+            m.chest = Meshes.RBox(t, new Vector3(0, 1.32f + T, 0), new Vector3(0.42f * b, 0.34f, 0.23f), top, 0.07f).transform;
+            float shX = 0.21f * b + 0.065f;
+            Meshes.Ball(t, new Vector3(-shX, 1.455f + T, 0), new Vector3(0.15f, 0.14f, 0.15f), top);
+            Meshes.Ball(t, new Vector3(shX, 1.455f + T, 0), new Vector3(0.15f, 0.14f, 0.15f), top);
+            Meshes.CylY(t, new Vector3(0, 1.53f + T, 0), 0.1f, 0.1f, cop ? skin : black);
+
+            // ---- head
+            m.head = Art.Empty("Head", t, new Vector3(0, 1.57f + T, 0));
+            Transform h = m.head;
+            Meshes.Ball(h, new Vector3(0, 0.1f, 0), new Vector3(0.21f, 0.245f, 0.225f), cop ? skin : black);
             if (cop)
             {
                 Material cap = Art.Lit(new Color(0.06f, 0.09f, 0.25f));
-                Art.Cyl(b, new Vector3(0, 1.84f, 0), new Vector3(0.33f, 0.04f, 0.33f), cap);
-                Art.Box(b, new Vector3(0, 1.82f, 0.17f), new Vector3(0.26f, 0.025f, 0.16f), cap, false);
-                Art.Box(b, new Vector3(-0.14f, 1.36f, 0.145f), new Vector3(0.08f, 0.09f, 0.02f), Art.Lit(World.CoinColor), false);
-                Art.Box(b, new Vector3(0, 1.72f, 0.14f), new Vector3(0.2f, 0.05f, 0.04f), Art.Lit(new Color(0.05f, 0.05f, 0.05f)), false); // shades
+                Meshes.CylY(h, new Vector3(0, 0.215f, -0.005f), 0.235f, 0.075f, cap);
+                Meshes.RBox(h, new Vector3(0, 0.185f, 0.125f), new Vector3(0.2f, 0.02f, 0.13f), black, 0.008f);                // brim
+                Meshes.RBox(h, new Vector3(0, 0.225f, 0.112f), new Vector3(0.05f, 0.045f, 0.012f), Art.Lit(World.CoinColor), 0.005f); // cap badge
+                Meshes.Ball(h, new Vector3(0, 0.1f, -0.03f), new Vector3(0.215f, 0.2f, 0.19f), Art.Lit(Hair[variant % Hair.Length]));    // hair under the cap
+                if (variant % 2 == 0)
+                    Meshes.RBox(h, new Vector3(0, 0.125f, 0.103f), new Vector3(0.17f, 0.04f, 0.03f), black, 0.01f);            // shades
+                else
+                {
+                    Meshes.RBox(h, new Vector3(-0.042f, 0.125f, 0.107f), new Vector3(0.03f, 0.02f, 0.012f), black, 0.004f);
+                    Meshes.RBox(h, new Vector3(0.042f, 0.125f, 0.107f), new Vector3(0.03f, 0.02f, 0.012f), black, 0.004f);
+                }
+                Meshes.RBox(h, new Vector3(0, 0.085f, 0.115f), new Vector3(0.028f, 0.045f, 0.03f), skin, 0.01f);               // nose
             }
             else
             {
-                Art.Box(b, new Vector3(0, 1.72f, 0.135f), new Vector3(0.2f, 0.05f, 0.04f), Art.Unlit(Color.white), false); // eye slit
-                Art.Box(b, new Vector3(0, 1.5f, 0.02f), new Vector3(0.36f, 0.08f, 0.32f), Art.Lit(accent), false);        // bandana
-                Art.Ball(b, new Vector3(0, 1.62f, -0.1f), new Vector3(0.36f, 0.3f, 0.3f), top);                            // hood
+                Meshes.Ball(h, new Vector3(0, 0.105f, -0.04f), new Vector3(0.275f, 0.285f, 0.26f), top);                       // hood
+                Meshes.RBox(h, new Vector3(0, 0.128f, 0.1f), new Vector3(0.15f, 0.04f, 0.03f), skin, 0.01f);                   // eye slit
+                Meshes.RBox(h, new Vector3(-0.04f, 0.128f, 0.114f), new Vector3(0.028f, 0.018f, 0.008f), black, 0.003f);
+                Meshes.RBox(h, new Vector3(0.04f, 0.128f, 0.114f), new Vector3(0.028f, 0.018f, 0.008f), black, 0.003f);
+                Meshes.RBox(h, new Vector3(0, 0.055f, 0.092f), new Vector3(0.18f, 0.085f, 0.06f), accent, 0.025f);             // bandana
+                Meshes.RBox(h, new Vector3(0.05f, 0.05f, -0.13f), Quaternion.Euler(0, 0, 25), new Vector3(0.07f, 0.03f, 0.03f), accent, 0.01f); // knot
             }
 
-            // Limbs hang from pivots so they can swing.
-            m.legL = Limb(b, new Vector3(-0.13f, 0.86f, 0), 0.86f, 0.19f, pants, shoe);
-            m.legR = Limb(b, new Vector3(0.13f, 0.86f, 0), 0.86f, 0.19f, pants, shoe);
-            m.armL = Limb(b, new Vector3(-0.34f, 1.46f, 0), 0.62f, 0.14f, top, skin);
-            m.armR = Limb(b, new Vector3(0.34f, 1.46f, 0), 0.62f, 0.14f, top, skin);
+            // ---- outfit
+            if (cop)
+            {
+                Material vest = Art.Lit(new Color(0.07f, 0.08f, 0.11f));
+                Material stripe = Art.Lit(new Color(0.86f, 0.89f, 0.95f));
+                Meshes.RBox(t, new Vector3(0, 1.31f + T, 0), new Vector3(0.44f * b, 0.3f, 0.265f), vest, 0.05f);
+                Meshes.RBox(t, new Vector3(0, 1.37f + T, 0.134f), new Vector3(0.26f * b, 0.05f, 0.006f), stripe, 0.002f);      // chest POLICE strip
+                Meshes.RBox(t, new Vector3(0, 1.36f + T, -0.134f), new Vector3(0.32f * b, 0.07f, 0.006f), stripe, 0.002f);     // back strip
+                Meshes.RBox(t, new Vector3(-0.12f * b, 1.29f + T, 0.136f), new Vector3(0.05f, 0.06f, 0.012f), Art.Lit(World.CoinColor), 0.006f); // badge
+                Meshes.RBox(t, new Vector3(0.1f * b, 1.25f + T, 0.14f), new Vector3(0.11f, 0.08f, 0.03f), vest, 0.01f);        // pouch
+                Meshes.RBox(t, new Vector3(0, 0.99f + T, 0), new Vector3(0.36f * b, 0.055f, 0.215f), black, 0.01f);            // duty belt
+                Meshes.RBox(t, new Vector3(0, 0.99f + T, 0.108f), new Vector3(0.05f, 0.045f, 0.012f), Art.Lit(new Color(0.7f, 0.7f, 0.72f)), 0.004f);
+                Meshes.RBox(m.body, new Vector3(0.19f * b, 0.86f, 0.01f), new Vector3(0.05f, 0.17f, 0.1f), black, 0.015f);     // holster
+                Meshes.RBox(t, new Vector3(-0.17f * b, 1.45f + T, 0.09f), new Vector3(0.045f, 0.08f, 0.035f), dark, 0.008f);   // shoulder radio
+            }
+            else
+            {
+                Meshes.RBox(t, new Vector3(0, 1.1f + T, 0.1f), new Vector3(0.24f * b, 0.11f, 0.03f), top, 0.012f);             // hoodie pocket
+                Meshes.RBox(t, new Vector3(-0.035f, 1.4f + T, 0.118f), new Vector3(0.012f, 0.12f, 0.008f), accent, 0.003f);     // drawstrings
+                Meshes.RBox(t, new Vector3(0.035f, 1.4f + T, 0.118f), new Vector3(0.012f, 0.1f, 0.008f), accent, 0.003f);
+                Meshes.RBox(t, new Vector3(0, 0.995f + T, 0), new Vector3(0.345f * b, 0.04f, 0.2f), black, 0.01f);             // belt
+            }
 
-            m.gun = Art.Box(m.armR, new Vector3(0, -0.78f, 0.06f), new Vector3(0.07f, 0.5f, 0.11f), Art.Lit(new Color(0.12f, 0.12f, 0.13f)), false);
-            m.gunRenderer = m.gun.GetComponent<Renderer>();
+            // ---- arms
+            m.shoulderL = Art.Empty("ShoulderL", t, new Vector3(-shX, 1.45f + T, 0));
+            m.shoulderR = Art.Empty("ShoulderR", t, new Vector3(shX, 1.45f + T, 0));
+            m.elbowL = Arm(m.shoulderL, top, hands, cop);
+            m.elbowR = Arm(m.shoulderR, top, hands, cop);
+            m.mount = Art.Empty("Mount", m.elbowR, new Vector3(0, -0.315f, 0.035f));
+            // Gun +Z runs down the forearm, gun +Y is the forearm's +Z (which is "up" once the arm is raised).
+            m.mount.localRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
 
-            m.bag = Art.Box(b, new Vector3(0, 1.2f, -0.26f), new Vector3(0.46f, 0.5f, 0.24f), Art.Lit(new Color(0.35f, 0.38f, 0.2f)), false);
-            Art.Box(m.bag.transform, new Vector3(0, 0, -0.55f), new Vector3(0.5f, 0.3f, 0.1f), Art.Unlit(World.CoinColor), false);
+            // ---- legs
+            m.thighL = Art.Empty("HipL", m.body, new Vector3(-0.095f * b, HipY - 0.02f, 0));
+            m.thighR = Art.Empty("HipR", m.body, new Vector3(0.095f * b, HipY - 0.02f, 0));
+            Material boot = cop ? black : Art.Lit(new Color(0.86f, 0.86f, 0.88f));
+            m.kneeL = Leg(m.thighL, pants, boot, cop ? dark : accent);
+            m.kneeR = Leg(m.thighR, pants, boot, cop ? dark : accent);
+
+            // ---- loot duffel (robbers carrying cold wallets)
+            m.bag = Art.Empty("Bag", t, new Vector3(0, 1.24f + T, -0.25f)).gameObject;
+            Material canvas = Art.Lit(new Color(0.33f, 0.36f, 0.2f));
+            Meshes.CylX(m.bag.transform, Vector3.zero, 0.27f, 0.5f, canvas);
+            Meshes.Ball(m.bag.transform, new Vector3(-0.25f, 0, 0), new Vector3(0.1f, 0.27f, 0.27f), canvas);
+            Meshes.Ball(m.bag.transform, new Vector3(0.25f, 0, 0), new Vector3(0.1f, 0.27f, 0.27f), canvas);
+            Meshes.RBox(m.bag.transform, new Vector3(0, 0.04f, -0.128f), new Vector3(0.44f, 0.02f, 0.012f), Art.Unlit(World.CoinColor), 0.004f); // zip
+            Meshes.RBox(m.bag.transform, new Vector3(-0.13f, 0.06f, 0.16f), Quaternion.Euler(-20, 0, 0), new Vector3(0.04f, 0.34f, 0.015f), black, 0.005f);
+            Meshes.RBox(m.bag.transform, new Vector3(0.13f, 0.06f, 0.16f), Quaternion.Euler(-20, 0, 0), new Vector3(0.04f, 0.34f, 0.015f), black, 0.005f);
             m.bag.SetActive(false);
             return m;
         }
 
-        static Transform Limb(Transform parent, Vector3 pivot, float length, float thick, Material mat, Material end)
+        /// <summary>Upper arm + elbow pivot + forearm + hand. Returns the elbow pivot.</summary>
+        static Transform Arm(Transform shoulder, Material sleeve, Material hand, bool shortSleeve)
         {
-            Transform p = Art.Empty("Limb", parent, pivot);
-            Art.Box(p, new Vector3(0, -length / 2f, 0), new Vector3(thick, length, thick), mat, false);
-            Art.Box(p, new Vector3(0, -length + 0.04f, 0.02f), new Vector3(thick + 0.02f, 0.1f, thick + 0.06f), end, false);
-            return p;
+            Meshes.Limb(shoulder, Vector3.zero, 0.058f, 0.048f, 0.27f, sleeve);
+            Transform elbow = Art.Empty("Elbow", shoulder, new Vector3(0, -0.27f, 0));
+            Meshes.Limb(elbow, Vector3.zero, 0.047f, 0.04f, 0.25f, shortSleeve ? hand : sleeve);
+            if (!shortSleeve) Meshes.CylY(elbow, new Vector3(0, -0.24f, 0), 0.1f, 0.04f, sleeve);      // cuff
+            Meshes.RBox(elbow, new Vector3(0, -0.305f, 0.005f), new Vector3(0.065f, 0.095f, 0.085f), hand, 0.025f);
+            return elbow;
         }
+
+        /// <summary>Thigh + knee pivot + shin + shoe. Returns the knee pivot.</summary>
+        static Transform Leg(Transform hip, Material pants, Material shoe, Material sole)
+        {
+            Meshes.Limb(hip, Vector3.zero, 0.086f, 0.068f, 0.4f, pants);
+            Transform knee = Art.Empty("Knee", hip, new Vector3(0, -0.4f, 0));
+            Meshes.Limb(knee, Vector3.zero, 0.065f, 0.05f, 0.39f, pants);
+            Meshes.RBox(knee, new Vector3(0, -0.435f, 0.045f), new Vector3(0.105f, 0.1f, 0.25f), shoe, 0.035f);
+            Meshes.RBox(knee, new Vector3(0, -0.485f, 0.045f), new Vector3(0.11f, 0.03f, 0.255f), sole, 0.01f);
+            return knee;
+        }
+
+        // ------------------------------------------------------------------ equipment
 
         public void ShowBag(bool on) { if (bag.activeSelf != on) bag.SetActive(on); }
-        public void SetWeapon(WeaponDef def, int rarity) { SetGun(rarity > 0 ? Weapons.RarityColors[rarity] * 0.6f : new Color(0.12f, 0.12f, 0.13f), def.modelLength); }
-        void SetGun(Color c, float length)
+
+        /// <summary>Swap the model in the right hand. Pass null to holster.</summary>
+        public void SetWeapon(WeaponDef def, int rarity)
         {
-            gunRenderer.sharedMaterial = Art.Lit(c);
-            gun.transform.localScale = new Vector3(0.07f, length, 0.11f);
-            gun.transform.localPosition = new Vector3(0, -0.56f - length / 2f, 0.06f);
+            if (def == weapon && rarity == shownRarity && (gun != null || def == null)) return;
+            if (gun != null)
+            {
+                gun.SetActive(false);
+                Destroy(gun);
+                gun = null;
+            }
+            weapon = def;
+            shownRarity = rarity;
+            hold = 0;
+            if (def == null) return;
+            gun = Art.Empty("Gun", mount, Vector3.zero).gameObject;
+            Models.Gun(gun.transform, def, Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1));
+            hold = (def.hack || def.c4) ? 3 : (def.modelLength > 0.45f ? 2 : 1);
         }
 
+        // ------------------------------------------------------------------ animation
+
+        static Quaternion X(float deg) { return Quaternion.Euler(deg, 0, 0); }
+
+        /// <summary>speed in m/s, pitch in degrees (positive looks up).</summary>
         public void Animate(float speed, float pitch, bool stunned, bool down)
         {
+            float dt = Time.deltaTime;
+            clock += dt;
+
             if (down)
             {
-                body.localRotation = Quaternion.Euler(-88, 0, 0);
-                body.localPosition = new Vector3(0, 0.2f, -0.9f);
+                // Flat on the back, centred on the capsule, limbs splayed.
+                body.localRotation = X(-88f);
+                body.localPosition = new Vector3(0, 0.16f, 0.9f);
+                torso.localRotation = Quaternion.identity;
+                head.localRotation = Quaternion.Euler(0, 25, 0);
+                shoulderL.localRotation = Quaternion.Euler(0, 0, -65);
+                shoulderR.localRotation = Quaternion.Euler(0, 0, 50);
+                elbowL.localRotation = X(-25); elbowR.localRotation = X(-40);
+                thighL.localRotation = Quaternion.Euler(-6, 0, -12);
+                thighR.localRotation = Quaternion.Euler(4, 0, 14);
+                kneeL.localRotation = X(8); kneeR.localRotation = X(30);
                 return;
             }
-            body.localPosition = Vector3.zero;
+
+            body.localRotation = Quaternion.identity;
+
             if (stunned)
             {
-                float j = Mathf.Sin(Time.time * 60f) * 6f;
-                body.localRotation = Quaternion.Euler(18 + j, 0, j);
-                armL.localRotation = Quaternion.Euler(-40 + j * 3, 0, -30);
-                armR.localRotation = Quaternion.Euler(-40 - j * 3, 0, 30);
-                legL.localRotation = legR.localRotation = Quaternion.identity;
+                float j = Mathf.Sin(clock * 55f) * 5f;
+                body.localPosition = new Vector3(0, -0.05f, 0);
+                torso.localRotation = Quaternion.Euler(20 + j, 0, j);
+                head.localRotation = Quaternion.Euler(14, 0, -2 * j);
+                shoulderL.localRotation = Quaternion.Euler(-30 + j * 3, 0, -38);
+                shoulderR.localRotation = Quaternion.Euler(-30 - j * 3, 0, 38);
+                elbowL.localRotation = X(-75 + j * 2); elbowR.localRotation = X(-75 - j * 2);
+                thighL.localRotation = X(-18); thighR.localRotation = X(-18);
+                kneeL.localRotation = X(40); kneeR.localRotation = X(40);
                 return;
             }
-            body.localRotation = Quaternion.identity;
-            phase += Time.deltaTime * Mathf.Clamp(speed, 0, 9) * 2.2f;
-            float amp = Mathf.Clamp01(speed / 4f) * 38f;
-            float s = Mathf.Sin(phase) * amp;
-            legL.localRotation = Quaternion.Euler(s, 0, 0);
-            legR.localRotation = Quaternion.Euler(-s, 0, 0);
-            armL.localRotation = Quaternion.Euler(-s * 0.8f, 0, 0);
-            // Right arm holds the weapon out along the aim pitch.
-            armR.localRotation = Quaternion.Euler(-88f - pitch, 0, 0);
+
+            speed = Mathf.Clamp(speed, 0, 9f);
+            float amp = Mathf.Clamp01(speed / 4.5f);
+            float run = Mathf.Clamp01((speed - 5.2f) / 2.5f);
+            phase += dt * speed * 2.1f;
+            float s = Mathf.Sin(phase), c = Mathf.Cos(phase);
+            float breath = Mathf.Sin(clock * 1.7f);
+
+            // Legs: negative X swings a limb forward; knees fold while the leg travels forward.
+            float stride = (30f + 12f * run) * amp;
+            float fold = (48f + 22f * run) * amp;
+            thighL.localRotation = X(-s * stride - 4f * amp);
+            thighR.localRotation = X(s * stride - 4f * amp);
+            kneeL.localRotation = X(3f + Mathf.Max(0, c) * fold);
+            kneeR.localRotation = X(3f + Mathf.Max(0, -c) * fold);
+
+            body.localPosition = new Vector3(0, (Mathf.Abs(c) * 0.035f - 0.02f) * amp, 0);
+            float lean = 4f * amp + 7f * run;
+            torso.localRotation = Quaternion.Euler(lean + breath * 0.6f, s * 5f * amp, 0);
+            chest.localScale = new Vector3(1f, 1f + breath * 0.012f, 1f + breath * 0.02f);
+            head.localRotation = X(-Mathf.Clamp(pitch, -45f, 45f) * 0.6f - lean);
+
+            float swing = stride * 0.85f;
+            float bend = 14f + 30f * amp + 20f * run;
+            Quaternion leftSwing = Quaternion.Euler(s * swing, 0, -4f);
+            Quaternion leftBend = X(-bend);
+            float aim = pitch - lean;           // the torso lean tips the arms down, so compensate
+
+            switch (hold)
+            {
+                case 1:     // sidearm held out one-handed
+                    shoulderR.localRotation = Quaternion.Euler(-(80f + aim), -4f, 0);
+                    elbowR.localRotation = X(-10f);
+                    shoulderL.localRotation = leftSwing;
+                    elbowL.localRotation = leftBend;
+                    break;
+                case 2:     // long gun shouldered, left hand on the fore-end
+                    shoulderR.localRotation = Quaternion.Euler(-(46f + aim), -6f, 0);
+                    elbowR.localRotation = X(-44f);
+                    shoulderL.localRotation = Quaternion.Euler(-(64f + aim), 40f, 0);
+                    elbowL.localRotation = X(-28f);
+                    break;
+                case 3:     // gadget held in front of the chest
+                    shoulderR.localRotation = Quaternion.Euler(-(36f + aim * 0.8f), -14f, 0);
+                    elbowR.localRotation = X(-(54f + aim * 0.2f));
+                    shoulderL.localRotation = leftSwing;
+                    elbowL.localRotation = leftBend;
+                    break;
+                default:
+                    shoulderR.localRotation = Quaternion.Euler(-s * swing, 0, 4f);
+                    elbowR.localRotation = X(-bend);
+                    shoulderL.localRotation = leftSwing;
+                    elbowL.localRotation = leftBend;
+                    break;
+            }
         }
     }
 }

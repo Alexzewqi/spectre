@@ -104,6 +104,15 @@ namespace CryptoHeist
             return Prim(PrimitiveType.Sphere, parent, localPos, scale, mat, collider);
         }
 
+        /// <summary>Box collider on a model root (the Models builders are visual-only).</summary>
+        public static BoxCollider Collider(Transform t, Vector3 center, Vector3 size)
+        {
+            var c = t.gameObject.AddComponent<BoxCollider>();
+            c.center = center;
+            c.size = size;
+            return c;
+        }
+
         public static Transform Empty(string name, Transform parent, Vector3 localPos)
         {
             var g = new GameObject(name);

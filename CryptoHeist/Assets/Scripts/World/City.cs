@@ -29,6 +29,7 @@ namespace CryptoHeist
         public readonly List<Vector3> bankPoints = new List<Vector3>();
         public readonly List<Vector4> carSpots = new List<Vector4>(); // xyz + yaw
         public readonly List<Atm> atms = new List<Atm>();
+        public readonly List<Vector3> dealers = new List<Vector3>();
         public readonly List<MiningRig> rigs = new List<MiningRig>();
         public readonly List<Turret> turrets = new List<Turret>();
         public VaultDoor vaultDoor;
@@ -204,6 +205,15 @@ namespace CryptoHeist
                         if ((bx + bz) % 2 == 1) PlaceAtm(ox + 1, oz + 1, 225f);
                         else
                         {
+                            if (bx == bz || bx + bz == Blocks - 1)
+                            {
+                                // Arms dealer kiosk on the south-east corner, counter facing the street.
+                                int dx = ox + BlockN - 2, dz = oz + 1;
+                                blocked[dx, dz] = true;
+                                Vector3 dp = CellCenter(dx, dz) + Vector3.up * 0.1f;
+                                ShopTerminal.Create(transform, dp, 180f, "Arms dealer");
+                                dealers.Add(dp);
+                            }
                             // A parking spot on the street east of this block.
                             float roadX = ((bx + 1) * Period + 1) * Cell - Half + 0.4f;
                             carSpots.Add(new Vector4(roadX, 0.2f, c.z + rng.Next(-8, 8), 0));
@@ -272,15 +282,13 @@ namespace CryptoHeist
             Art.Box(transform, c + Vector3.up * (h / 2f), new Vector3(ww, h, dd), Art.Facade(tint, Mathf.Max(ww, dd) / 8f, h / 8f));
             var roofMat = Art.Lit(new Color(0.2f, 0.2f, 0.23f));
             Art.Box(transform, c + Vector3.up * (h + 0.3f), new Vector3(ww + 0.6f, 0.6f, dd + 0.6f), roofMat, false);
-            Art.Box(transform, c + new Vector3(ww * 0.2f, h + 1.2f, -dd * 0.15f), new Vector3(2.2f, 1.4f, 2.2f), wallMat, false);
+            Models.Tower(transform, c, ww, dd, h, rng);
             if (rng.Next(3) == 0)
             {
                 // Neon band around the podium level.
                 Color[] neon = { new Color(1f, 0.2f, 0.7f), new Color(0.2f, 0.9f, 1f), new Color(1f, 0.75f, 0.1f), new Color(0.5f, 1f, 0.3f) };
                 Art.Box(transform, c + Vector3.up * 4.2f, new Vector3(ww + 0.12f, 0.35f, dd + 0.12f), Art.Unlit(neon[rng.Next(neon.Length)]), false);
             }
-            if (h > 30)
-                Art.Cyl(transform, c + Vector3.up * (h + 4f), new Vector3(0.2f, 4f, 0.2f), roofMat);
         }
 
         void BuildPark(int ox, int oz, Vector3 center)
@@ -407,7 +415,7 @@ namespace CryptoHeist
                 else if (ch == 'S')
                 {
                     blocked[x, z] = true;
-                    ShopTerminal.Create(transform, p, "Police armory");
+                    ShopTerminal.Create(transform, p, 0f, "Police armory");
                 }
             });
             Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Unlit(World.CopColor), false);
@@ -435,7 +443,7 @@ namespace CryptoHeist
                 else if (ch == 'S')
                 {
                     blocked[x, z] = true;
-                    ShopTerminal.Create(transform, p, "Dark-web terminal");
+                    ShopTerminal.Create(transform, p, 270f, "Dark-web dealer");
                 }
                 else if (ch == 'T')
                 {

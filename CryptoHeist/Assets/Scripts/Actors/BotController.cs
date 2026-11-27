@@ -46,7 +46,7 @@ namespace CryptoHeist
         void Update()
         {
             var gm = GameManager.I;
-            if (gm == null || !gm.Playing) return;
+            if (gm == null || !gm.Playing || !Net.Authority) return;
             float dt = Time.deltaTime;
             if (a.dead)
             {
@@ -61,16 +61,6 @@ namespace CryptoHeist
             senseTimer -= dt;
             if (senseTimer <= 0) { senseTimer = 0.25f; Sense(); }
             if (a.hp < 45f) a.UseMedkit();
-
-            // The lockdown zone beats every other plan.
-            var storm = gm.storm;
-            if (storm != null && storm.Active && !storm.Inside(transform.position, 6f))
-            {
-                DropHack();
-                FollowPath(storm.center, true);
-                if (target != null && targetVisible) ShootAt(target, dt);
-                return;
-            }
 
             if (target != null && WantsFight()) Fight(dt);
             else { DropHack(); RunTask(dt); }
@@ -129,7 +119,7 @@ namespace CryptoHeist
             for (int i = 0; i < a.weapons.Count; i++)
             {
                 var w = a.weapons[i];
-                if (w.def.taser) continue;
+                if (w.def.taser || w.def.hack || w.def.c4 || w.def.rocket) continue;
                 float p = w.def.priceUsd + w.rarity * 500f;
                 if (p > price && (w.mag > 0 || w.reserve > 0)) { price = p; best = i; }
             }

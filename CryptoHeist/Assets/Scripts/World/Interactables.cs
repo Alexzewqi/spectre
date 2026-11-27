@@ -1,17 +1,18 @@
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace CryptoHeist
 {
     /// <summary>Street ATM. Robbers hack it for a payout; cops hack it to lock it down.</summary>
-    public class Atm : MonoBehaviour, IHackable
+    public class Atm : MonoBehaviour, IHackable, INetObj
     {
         public float readyAt;
         Renderer screen;
-        bool shownReady = true;
+        bool shownReady = true, netReady = true;
         int id;
 
-        public bool Ready { get { return Time.time >= readyAt; } }
+        public bool Ready { get { return Net.IsClient ? netReady : Time.time >= readyAt; } }
         public Vector3 StandPos { get { return transform.position + transform.forward * 1.8f; } }
 
         public static Atm Create(Transform parent, Vector3 pos, float yaw, int id)
@@ -20,10 +21,9 @@ namespace CryptoHeist
             t.localRotation = Quaternion.Euler(0, yaw, 0);
             var a = t.gameObject.AddComponent<Atm>();
             a.id = id;
-            Art.Box(t, new Vector3(0, 1f, 0), new Vector3(1f, 2f, 0.8f), Art.Lit(new Color(0.16f, 0.17f, 0.2f)));
-            a.screen = Art.Box(t, new Vector3(0, 1.35f, 0.41f), new Vector3(0.7f, 0.5f, 0.03f), Art.Unlit(World.HackColor), false).GetComponent<Renderer>();
-            Art.Box(t, new Vector3(0, 2.1f, 0), new Vector3(1.1f, 0.25f, 0.9f), Art.Unlit(World.CoinColor), false);
-            Art.Box(t, new Vector3(0, 0.95f, 0.45f), new Vector3(0.6f, 0.06f, 0.12f), Art.Lit(new Color(0.4f, 0.4f, 0.42f)), false);
+            Models.Atm(t, out a.screen);
+            Art.Collider(t, new Vector3(0, 1.1f, 0), new Vector3(1f, 2.2f, 0.8f));
+            Net.Register(a);
             return a;
         }
 
@@ -63,10 +63,15 @@ namespace CryptoHeist
             hacker.hacks++;
             Sfx.Play("hack", transform.position, 0.8f);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w) { w.Write(Ready); }
+        public void NetRead(BinaryReader r) { netReady = r.ReadBoolean(); }
     }
 
     /// <summary>The vault door. A robber breaching it starts the heist raid.</summary>
-    public class VaultDoor : MonoBehaviour, IHackable
+    public class VaultDoor : MonoBehaviour, IHackable, INetObj
     {
         public bool open;
         List<Vector2Int> cells;
@@ -84,6 +89,9 @@ namespace CryptoHeist
             v.slab = Art.Box(t, new Vector3(0, h / 2f, 0), new Vector3(cells.Count * City.Cell, h, 0.7f), Art.Lit(new Color(0.45f, 0.47f, 0.52f))).transform;
             var wheel = Art.Cyl(v.slab, new Vector3(0, 0, -0.6f), new Vector3(0.35f, 0.6f, 0.35f), Art.Lit(World.CoinColor));
             wheel.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            for (int i = -1; i <= 1; i += 2)
+                Art.Box(v.slab, new Vector3(i * 0.3f, 0, -0.55f), new Vector3(0.04f, 0.8f, 0.2f), Art.Lit(new Color(0.25f, 0.26f, 0.3f)), false);
+            Net.Register(v);
             return v;
         }
 
@@ -105,7 +113,7 @@ namespace CryptoHeist
         }
 
         public string HackName { get { return "VAULT DOOR"; } }
-        public int HackDifficulty { get { return 6; } }
+        public int HackDifficulty { get { return 7; } }
         public Vector3 HackPoint { get { return transform.position + Vector3.up * 1.6f + Vector3.back * 0.5f; } }
         public bool CanHack(Actor hacker) { return hacker.team == Team.Robbers && Raids.I != null && Raids.I.heist == Raids.HeistState.Ready; }
         public void OnHacked(Actor hacker)
@@ -114,10 +122,15 @@ namespace CryptoHeist
             hacker.hacks++;
             Raids.I.StartHeist(hacker);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w) { w.Write(open); }
+        public void NetRead(BinaryReader r) { open = r.ReadBoolean(); }
     }
 
     /// <summary>A cold-storage hardware wallet from the vault. Robbers carry it to the hideout; cops recover it.</summary>
-    public class Loot : MonoBehaviour
+    public class Loot : MonoBehaviour, INetObj
     {
         public enum S { InVault, Carried, Dropped, Done }
         public static readonly List<Loot> All = new List<Loot>();
@@ -135,7 +148,9 @@ namespace CryptoHeist
             l.home = pos;
             l.visual = Art.Box(t, Vector3.zero, new Vector3(0.45f, 0.28f, 0.6f), Art.Lit(World.CoinColor), false);
             Art.Box(l.visual.transform, new Vector3(0, 0.55f, 0), new Vector3(0.7f, 0.2f, 0.5f), Art.Unlit(World.HackColor), false);
+            Art.Box(l.visual.transform, new Vector3(0, 0, 0.52f), new Vector3(0.3f, 0.5f, 0.06f), Art.Lit(new Color(0.15f, 0.15f, 0.17f)), false);
             l.Restock();
+            Net.Register(l);
             return l;
         }
 
@@ -158,8 +173,7 @@ namespace CryptoHeist
                 var l = a.carried[i];
                 l.state = S.Dropped;
                 l.carrier = null;
-                Vector3 p = a.transform.position + new Vector3(Random.Range(-1f, 1f), 0.5f, Random.Range(-1f, 1f));
-                l.transform.position = p;
+                l.transform.position = a.transform.position + new Vector3(Random.Range(-1f, 1f), 0.5f, Random.Range(-1f, 1f));
             }
             a.carried.Clear();
         }
@@ -170,23 +184,24 @@ namespace CryptoHeist
             carrier = a;
             a.carried.Add(this);
             a.revealTimer = Mathf.Max(a.revealTimer, 6f);
-            if (a.isPlayer) { HUD.Toast("Cold wallet grabbed (" + value.ToString("0.0") + " SPC) - get it to the hideout!", World.CoinColor); Sfx.Play2D("coin"); }
+            a.Toast("Cold wallet grabbed (" + value.ToString("0.0") + " SPC) - get it to the hideout!", World.CoinColor);
+            a.Sound2D("coin");
         }
 
         void Update()
         {
             if (state == S.Done) return;
-            var raids = Raids.I;
             if (state == S.Carried)
             {
+                if (carrier != null) transform.position = carrier.transform.position + Vector3.up * 2.3f;
+                if (!Net.Authority) return;
                 if (carrier == null || carrier.dead) { state = S.Dropped; carrier = null; return; }
-                transform.position = carrier.transform.position + Vector3.up * 2.3f;
                 if ((carrier.transform.position - City.I.depositPoint).sqrMagnitude < 25f)
                 {
                     carrier.carried.Remove(this);
                     Economy.Pay(carrier, value, "Cold wallet fenced", "VAULT");
                     carrier.AddWanted(1);
-                    if (raids != null) raids.AddHeat(5f);
+                    if (Raids.I != null) Raids.I.AddHeat(5f);
                     HUD.Feed(carrier.displayName + " fenced a cold wallet (" + value.ToString("0.0") + " SPC)", World.RobberColor);
                     Finish();
                 }
@@ -194,6 +209,8 @@ namespace CryptoHeist
             }
 
             transform.Rotate(0, 90f * Time.deltaTime, 0);
+            if (!Net.Authority) return;
+            var raids = Raids.I;
             bool grabbable = state == S.Dropped || (raids != null && raids.heist == Raids.HeistState.Active && City.I.vaultDoor.open);
             var actors = World.Actors;
             for (int i = 0; i < actors.Count; i++)
@@ -223,14 +240,33 @@ namespace CryptoHeist
             carrier = null;
             visual.SetActive(false);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w)
+        {
+            w.Write((byte)state);
+            w.Write((sbyte)(carrier != null ? carrier.NetId : -1));
+            Net.W(transform.position);
+            w.Write(value);
+        }
+        public void NetRead(BinaryReader r)
+        {
+            state = (S)r.ReadByte();
+            int c = r.ReadSByte();
+            Vector3 p = Net.RV(r);
+            value = r.ReadSingle();
+            carrier = c >= 0 && GameManager.I != null ? GameManager.I.ActorAt(c) : null;
+            if (state != S.Carried) transform.position = p;
+            if (visual.activeSelf != (state != S.Done)) visual.SetActive(state != S.Done);
+        }
     }
 
-    /// <summary>GPU rig in the hideout. Mines SPC for the robbers until the cops seize it.</summary>
-    public class MiningRig : MonoBehaviour, IHackable, IInteractable
+    /// <summary>GPU rig in the robbers' hideout. Mines SPC for the team until the cops seize it.</summary>
+    public class MiningRig : MonoBehaviour, IHackable, IInteractable, INetObj
     {
         public bool active = true;
         Renderer led;
-        Transform fan;
         float timer;
         int id;
 
@@ -239,12 +275,12 @@ namespace CryptoHeist
             var t = Art.Empty("Rig " + id, parent, pos);
             var r = t.gameObject.AddComponent<MiningRig>();
             r.id = id;
-            Art.Box(t, new Vector3(0, 0.75f, 0), new Vector3(1.4f, 1.5f, 1.1f), Art.Lit(new Color(0.14f, 0.15f, 0.18f)));
-            for (int i = 0; i < 3; i++)
-                Art.Box(t, new Vector3(-0.4f + i * 0.4f, 1.0f, -0.56f), new Vector3(0.3f, 0.7f, 0.04f), Art.Lit(new Color(0.25f, 0.3f, 0.35f)), false);
-            r.fan = Art.Box(t, new Vector3(0, 0.4f, -0.58f), new Vector3(0.5f, 0.08f, 0.03f), Art.Lit(new Color(0.6f, 0.6f, 0.65f)), false).transform;
-            r.led = Art.Box(t, new Vector3(0, 1.56f, 0), new Vector3(1.2f, 0.08f, 0.9f), Art.Unlit(Color.green), false).GetComponent<Renderer>();
+            Transform[] slots;
+            Models.Rig(t, out slots, out r.led);
+            foreach (var s in slots) Models.Gpu(s);
+            Art.Collider(t, new Vector3(0, 0.75f, 0), new Vector3(1.4f, 1.5f, 1.1f));
             r.timer = id * 0.5f;
+            Net.Register(r);
             return r;
         }
 
@@ -253,8 +289,7 @@ namespace CryptoHeist
 
         void Update()
         {
-            if (!active || GameManager.I == null || !GameManager.I.Playing) return;
-            fan.Rotate(0, 0, 720f * Time.deltaTime);
+            if (!active || !Net.Authority || GameManager.I == null || !GameManager.I.Playing) return;
             timer += Time.deltaTime;
             if (timer >= 5f)
             {
@@ -265,11 +300,16 @@ namespace CryptoHeist
 
         bool RaidOn { get { return Raids.I != null && Raids.I.hideoutRaid; } }
 
+        void SetActive(bool on)
+        {
+            active = on;
+            led.sharedMaterial = Art.Unlit(on ? Color.green : Color.red);
+        }
+
         public void Seize(Actor cop)
         {
             if (!active) return;
-            active = false;
-            led.sharedMaterial = Art.Unlit(Color.red);
+            SetActive(false);
             Economy.Pay(cop, 6f, "Mining rig seized", "RIG-" + id.ToString("00"));
             HUD.Feed(cop.displayName + " seized mining rig " + id, World.CopColor);
             Sfx.Play("hack", transform.position, 0.7f);
@@ -278,13 +318,11 @@ namespace CryptoHeist
         public void Repair(Actor robber)
         {
             if (active) return;
-            active = true;
-            led.sharedMaterial = Art.Unlit(Color.green);
+            SetActive(true);
             Economy.Pay(robber, 1f, "Rig back online", "RIG-" + id.ToString("00"));
             Sfx.Play("beep", transform.position, 0.7f);
         }
 
-        // Hack: cops can seize remotely during a raid.
         public string HackName { get { return "Mining rig " + id; } }
         public int HackDifficulty { get { return 3; } }
         public Vector3 HackPoint { get { return transform.position + Vector3.up * 1.3f; } }
@@ -304,10 +342,15 @@ namespace CryptoHeist
             return !active && !RaidOn ? "Hold E - bring rig back online" : null;
         }
         public void Interact(Actor a) { if (a.team == Team.Cops) Seize(a); else Repair(a); }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w) { w.Write(active); }
+        public void NetRead(BinaryReader r) { bool on = r.ReadBoolean(); if (on != active) SetActive(on); }
     }
 
     /// <summary>The hideout's stash server. Cops who breach it mid-raid seize a cut of the robbers' whole score.</summary>
-    public class StashServer : MonoBehaviour, IHackable
+    public class StashServer : MonoBehaviour, IHackable, INetObj
     {
         public static StashServer Create(Transform parent, Vector3 pos)
         {
@@ -316,6 +359,7 @@ namespace CryptoHeist
             Art.Box(t, new Vector3(0, 1.2f, 0), new Vector3(1.3f, 2.4f, 1.3f), Art.Lit(new Color(0.1f, 0.1f, 0.12f)));
             for (int i = 0; i < 5; i++)
                 Art.Box(t, new Vector3(-0.66f, 0.5f + i * 0.4f, 0), new Vector3(0.03f, 0.12f, 1f), Art.Unlit(i % 2 == 0 ? World.HackColor : World.RobberColor), false);
+            Net.Register(s);
             return s;
         }
 
@@ -323,7 +367,7 @@ namespace CryptoHeist
         void OnDisable() { World.Hackables.Remove(this); }
 
         public string HackName { get { return "STASH SERVER"; } }
-        public int HackDifficulty { get { return 7; } }
+        public int HackDifficulty { get { return 8; } }
         public Vector3 HackPoint { get { return transform.position + Vector3.up * 1.4f + Vector3.left * 0.7f; } }
         public bool CanHack(Actor hacker)
         {
@@ -341,35 +385,44 @@ namespace CryptoHeist
             Economy.Shock(-0.1f, "Police seize robber stash - SPC wobbles");
             Sfx.Play("hack", transform.position, 1f);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return false; } }
+        public void NetWrite(BinaryWriter w) { }
+        public void NetRead(BinaryReader r) { }
     }
 
-    /// <summary>Shop kiosk in each base (the shop also opens anywhere with B).</summary>
+    /// <summary>Arms dealer kiosk. Walk up and press E (the market also opens anywhere with B).</summary>
     public class ShopTerminal : MonoBehaviour, IInteractable
     {
         string label;
-        public static ShopTerminal Create(Transform parent, Vector3 pos, string label)
+        public static ShopTerminal Create(Transform parent, Vector3 pos, float yaw, string label)
         {
             var t = Art.Empty(label, parent, pos);
+            t.localRotation = Quaternion.Euler(0, yaw, 0);
             var s = t.gameObject.AddComponent<ShopTerminal>();
             s.label = label;
-            Art.Box(t, new Vector3(0, 0.6f, 0), new Vector3(1.2f, 1.2f, 0.9f), Art.Lit(new Color(0.18f, 0.18f, 0.2f)));
-            var scr = Art.Box(t, new Vector3(0, 1.55f, 0), new Vector3(1.1f, 0.7f, 0.08f), Art.Unlit(World.HackColor), false);
-            scr.transform.localRotation = Quaternion.Euler(-12, 0, 0);
+            Models.Dealer(t);
+            Art.Collider(t, new Vector3(0, 0.65f, 0), new Vector3(2f, 1.3f, 1.3f));
             return s;
         }
         void OnEnable() { World.Interactables.Add(this); }
         void OnDisable() { World.Interactables.Remove(this); }
         public Vector3 InteractPoint { get { return transform.position + Vector3.up; } }
-        public float InteractRange { get { return 3.2f; } }
+        public float InteractRange { get { return 3.4f; } }
         public float HoldTime { get { return 0f; } }
-        public string Prompt(Actor a) { return "E - " + label; }
+        public string Prompt(Actor a) { return "E - " + label + " (buy weapons and gear)"; }
         public void Interact(Actor a) { if (a.isPlayer) HUD.shopOpen = true; }
     }
 
-    /// <summary>Automated gun. Vault turrets wake during a heist, hideout turrets during a police raid. Hackable to flip sides.</summary>
-    public class Turret : MonoBehaviour, IDamageable, IHackable
+    /// <summary>
+    /// Automated gun. Vault turrets wake during a heist, hideout turrets during a police raid,
+    /// and player-placed turrets guard their owner's base around the clock. Hackable to flip sides.
+    /// </summary>
+    public class Turret : MonoBehaviour, IDamageable, IHackable, IStructure, INetObj
     {
         public Team team;
+        public bool placed;
         public float hp = 180f;
         float hackedTimer, disabledTimer, scanTimer, fireTimer;
         Transform head;
@@ -377,33 +430,36 @@ namespace CryptoHeist
         Actor target;
         string label;
         Team shownTeam;
-        bool shownOn;
+        bool shownOn, netOnline;
+        Team netSide;
 
-        public static Turret Create(Transform parent, Vector3 pos, Team team, string label)
+        public static Turret Create(Transform parent, Vector3 pos, Team team, string label, bool placed = false)
         {
             var t = Art.Empty(label, parent, pos);
             var tu = t.gameObject.AddComponent<Turret>();
             tu.team = team;
             tu.label = label;
-            Art.Box(t, new Vector3(0, 0.6f, 0), new Vector3(0.9f, 1.2f, 0.9f), Art.Lit(new Color(0.2f, 0.2f, 0.23f)));
-            tu.head = Art.Empty("Head", t, new Vector3(0, 1.55f, 0));
-            Art.Box(tu.head, Vector3.zero, new Vector3(0.7f, 0.5f, 0.8f), Art.Lit(new Color(0.3f, 0.3f, 0.34f)));
-            var barrel = Art.Cyl(tu.head, new Vector3(0, 0, 0.7f), new Vector3(0.12f, 0.4f, 0.12f), Art.Lit(new Color(0.1f, 0.1f, 0.1f)));
-            barrel.transform.localRotation = Quaternion.Euler(90, 0, 0);
-            tu.led = Art.Box(tu.head, new Vector3(0, 0.3f, 0), new Vector3(0.3f, 0.1f, 0.3f), Art.Unlit(Color.gray), false).GetComponent<Renderer>();
+            tu.placed = placed;
+            tu.hp = placed ? 300f : 180f;
+            tu.netSide = team;
+            Models.Turret(t, out tu.head, out tu.led);
+            Art.Collider(t, new Vector3(0, 0.95f, 0), new Vector3(0.95f, 1.9f, 0.95f));
+            if (!placed) Net.Register(tu);
             return tu;
         }
 
         void OnEnable() { World.Hackables.Add(this); }
         void OnDisable() { World.Hackables.Remove(this); }
 
-        Team Side { get { return hackedTimer > 0 ? World.Other(team) : team; } }
+        Team Side { get { return Net.IsClient ? netSide : (hackedTimer > 0 ? World.Other(team) : team); } }
 
         public bool Online
         {
             get
             {
+                if (Net.IsClient) return netOnline;
                 if (disabledTimer > 0 || Raids.I == null) return false;
+                if (placed) return true;
                 return team == Team.Cops ? Raids.I.heist == Raids.HeistState.Active : Raids.I.hideoutRaid;
             }
         }
@@ -420,6 +476,7 @@ namespace CryptoHeist
                 shownTeam = Side;
                 led.sharedMaterial = Art.Unlit(on ? World.TeamColor(Side) : Color.gray);
             }
+            if (!Net.Authority || GameManager.I == null || !GameManager.I.Playing) return;
             if (!on) { target = null; return; }
 
             scanTimer -= dt;
@@ -452,7 +509,7 @@ namespace CryptoHeist
                     end = hit.point;
                     var d = hit.collider.GetComponentInParent<IDamageable>();
                     var victim = d as Actor;
-                    if (d != null && !(d is Turret) && (victim == null || victim.team != Side)) d.TakeDamage(8f, null, hit.point);
+                    if (d != null && !(d is IStructure) && (victim == null || victim.team != Side)) d.TakeDamage(8f, null, hit.point);
                 }
                 Combat.Tracer(from, end, World.TeamColor(Side));
                 Sfx.Play("smg", from, 0.3f);
@@ -462,13 +519,21 @@ namespace CryptoHeist
         public void TakeDamage(float amount, Actor attacker, Vector3 point)
         {
             if (disabledTimer > 0 || !Online) return;
+            if (placed && attacker != null && attacker.team == team && !Combat.InExplosion) return;
             hp -= amount;
-            if (hp <= 0)
+            if (hp > 0) return;
+            if (attacker != null) Economy.Pay(attacker, 2f, "Turret destroyed");
+            if (placed)
             {
-                disabledTimer = 60f;
-                Combat.Explosion(transform.position + Vector3.up * 1.5f, 2.5f, 0f, attacker);
-                if (attacker != null) Economy.Pay(attacker, 2f, "Turret destroyed");
+                HUD.Feed("An auto-turret was destroyed", new Color(1f, 0.6f, 0.2f));
+                Combat.ExplosionFx(transform.position + Vector3.up * 1.5f, 2.5f);
+                Net.FxExplosion(transform.position + Vector3.up * 1.5f, 2.5f);
+                Net.Despawn(this);
+                return;
             }
+            disabledTimer = 60f;
+            Combat.ExplosionFx(transform.position + Vector3.up * 1.5f, 2.5f);
+            Net.FxExplosion(transform.position + Vector3.up * 1.5f, 2.5f);
         }
 
         public string HackName { get { return label; } }
@@ -483,20 +548,38 @@ namespace CryptoHeist
             HUD.Feed(hacker.displayName + " hijacked a turret", World.HackColor);
             Sfx.Play("hack", transform.position, 0.8f);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w)
+        {
+            w.Write((byte)Side);
+            w.Write(Online);
+            Vector3 e = head.eulerAngles;
+            w.Write(e.x); w.Write(e.y);
+        }
+        public void NetRead(BinaryReader r)
+        {
+            netSide = (Team)r.ReadByte();
+            netOnline = r.ReadBoolean();
+            float x = r.ReadSingle(), y = r.ReadSingle();
+            head.rotation = Quaternion.Euler(x, y, 0);
+        }
     }
 
     /// <summary>Air-dropped crate with a random-rarity weapon, shield, materials and SPC.</summary>
-    public class SupplyCrate : MonoBehaviour, IInteractable
+    public class SupplyCrate : MonoBehaviour, IInteractable, INetObj
     {
         public bool landed, opened;
         Transform chute;
 
-        public static SupplyCrate Spawn(Vector3 ground)
+        public static SupplyCrate Create(Vector3 ground)
         {
             var t = Art.Empty("SupplyDrop", World.Root, ground + Vector3.up * 70f);
             var c = t.gameObject.AddComponent<SupplyCrate>();
             Art.Box(t, new Vector3(0, 0.6f, 0), new Vector3(1.6f, 1.2f, 1.6f), Art.Lit(new Color(0.15f, 0.35f, 0.7f)));
             Art.Box(t, new Vector3(0, 0.6f, 0), new Vector3(1.65f, 0.25f, 1.65f), Art.Unlit(World.CoinColor), false);
+            Art.Box(t, new Vector3(0, 0.6f, 0), new Vector3(0.25f, 1.25f, 1.65f), Art.Unlit(World.CoinColor), false);
             c.chute = Art.Ball(t, new Vector3(0, 4.5f, 0), new Vector3(4.5f, 3f, 4.5f), Art.Lit(new Color(0.9f, 0.9f, 0.95f))).transform;
             Art.Box(t, new Vector3(0, 40f, 0), new Vector3(0.5f, 80f, 0.5f), Art.Unlit(new Color(0.3f, 0.7f, 1f, 0.3f)), false);
             return c;
@@ -515,7 +598,7 @@ namespace CryptoHeist
             {
                 landed = true;
                 if (chute != null) Destroy(chute.gameObject);
-                Sfx.Play("build", p, 1f);
+                Sfx.PlayLocal("build", p, 1f);
             }
         }
 
@@ -535,28 +618,35 @@ namespace CryptoHeist
             a.shield = Mathf.Min(100f, a.shield + 50f);
             a.mats += 10;
             a.medkits++;
+            if (Random.value < 0.5f) a.gpus++;
             Economy.Pay(a, Random.Range(5f, 12f), "Supply drop paper wallet", "AIRDROP");
             HUD.Feed(a.displayName + " looted the supply drop: " + Weapons.RarityNames[rarity] + " " + def.name, Weapons.RarityColors[rarity]);
-            if (a.isPlayer) HUD.Toast("Got " + Weapons.RarityNames[rarity] + " " + def.name + ", +50 shield, +10 mats, medkit", Weapons.RarityColors[rarity]);
-            a.RefreshGunModel();
-            Destroy(gameObject);
+            a.Toast("Got " + Weapons.RarityNames[rarity] + " " + def.name + ", +50 shield, +10 mats, medkit", Weapons.RarityColors[rarity]);
+            Net.Despawn(this);
         }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return false; } }
+        public void NetWrite(BinaryWriter w) { }
+        public void NetRead(BinaryReader r) { }
     }
 
-    /// <summary>SPC spilled by a downed player. First one to walk over it keeps it.</summary>
-    public class WalletDrop : MonoBehaviour
+    /// <summary>SPC spilled by a downed player or a wrecked rig. First one to walk over it keeps it.</summary>
+    public class WalletDrop : MonoBehaviour, INetObj
     {
         public float amount;
         float life = 45f;
         string owner;
 
-        public static void Spawn(Vector3 pos, float amount, string owner)
+        public static WalletDrop Create(Vector3 pos, float amount, string owner)
         {
             var t = Art.Empty("WalletDrop", World.Root, pos);
             var w = t.gameObject.AddComponent<WalletDrop>();
             w.amount = amount;
             w.owner = owner;
             Art.Cyl(t, Vector3.zero, new Vector3(0.5f, 0.05f, 0.5f), Art.Unlit(World.CoinColor)).transform.localRotation = Quaternion.Euler(90, 0, 0);
+            Art.Cyl(t, Vector3.zero, new Vector3(0.36f, 0.06f, 0.36f), Art.Lit(new Color(0.8f, 0.55f, 0.1f))).transform.localRotation = Quaternion.Euler(90, 0, 0);
+            return w;
         }
 
         void OnEnable() { World.Drops.Add(this); }
@@ -565,8 +655,9 @@ namespace CryptoHeist
         void Update()
         {
             transform.Rotate(0, 180f * Time.deltaTime, 0);
+            if (!Net.Authority) return;
             life -= Time.deltaTime;
-            if (life <= 0) { Destroy(gameObject); return; }
+            if (life <= 0) { Net.Despawn(this); return; }
             foreach (var a in World.Actors)
             {
                 if (a.dead) continue;
@@ -575,50 +666,15 @@ namespace CryptoHeist
                 if (d.sqrMagnitude < 2.6f)
                 {
                     Economy.Pay(a, amount, "Looted wallet of " + owner, owner);
-                    Destroy(gameObject);
+                    Net.Despawn(this);
                     return;
                 }
             }
         }
-    }
 
-    /// <summary>Player-built cover: a wall or a ramp.</summary>
-    public class BuildPiece : MonoBehaviour, IDamageable
-    {
-        public float hp = 150f;
-        public Team team;
-
-        public static GameObject MakeVisual(Transform parent, int kind, Material mat, bool collider)
-        {
-            var t = Art.Empty("Build", parent, Vector3.zero);
-            if (kind == 0) Art.Box(t, new Vector3(0, 1.5f, 0), new Vector3(4f, 3f, 0.3f), mat, collider);
-            else
-            {
-                var ramp = Art.Box(t, new Vector3(0, 1.45f, 0), new Vector3(3.8f, 0.3f, 5.1f), mat, collider);
-                ramp.transform.localRotation = Quaternion.Euler(-35f, 0, 0);
-            }
-            return t.gameObject;
-        }
-
-        public static void Place(Vector3 pos, float yaw, int kind, Actor by)
-        {
-            Color c = by.team == Team.Cops ? new Color(0.35f, 0.45f, 0.62f) : new Color(0.55f, 0.36f, 0.25f);
-            var g = MakeVisual(World.Root, kind, Art.Lit(c), true);
-            g.transform.position = pos;
-            g.transform.rotation = Quaternion.Euler(0, yaw, 0);
-            var b = g.AddComponent<BuildPiece>();
-            b.team = by.team;
-            Sfx.Play("build", pos, 0.9f);
-        }
-
-        public void TakeDamage(float amount, Actor attacker, Vector3 point)
-        {
-            hp -= amount;
-            if (hp <= 0)
-            {
-                Combat.Spark(transform.position + Vector3.up * 1.5f, new Color(0.8f, 0.7f, 0.5f), 1.5f, 0.15f);
-                Destroy(gameObject);
-            }
-        }
+        public int NetId { get; set; }
+        public bool NetSync { get { return false; } }
+        public void NetWrite(BinaryWriter w) { }
+        public void NetRead(BinaryReader r) { }
     }
 }

@@ -2,16 +2,11 @@ using UnityEngine;
 
 namespace CryptoHeist
 {
-    /// <summary>The breach minigame: enter the arrow-key sequence before the timer runs out.</summary>
-    public class HackSession
-    {
-        public IHackable target;
-        public int[] seq;      // 0 up, 1 right, 2 down, 3 left
-        public int index;
-        public float timeLeft, total;
-    }
-
-    /// <summary>Human input: third-person camera, shooting, the hacking device, building, driving and interaction.</summary>
+    /// <summary>
+    /// Human input: third-person camera, shooting, the hacking device, base building,
+    /// driving and interaction. Movement is simulated locally; everything else goes
+    /// through Net.Do* so it works the same offline, as host, and as a client.
+    /// </summary>
     public class PlayerController : MonoBehaviour
     {
         public static PlayerController I;
@@ -20,8 +15,10 @@ namespace CryptoHeist
         public Camera cam;
         public float sensitivity = 2.2f;
 
-        public HackSession hack;
-        public IHackable hackCandidate;
+        // Hacking device state (read by the HUD).
+        public IHackable hackCandidate, linkTarget;
+        public float linkProgress;
+
         public bool buildMode;
         public int buildKind;
         public IInteractable focus;
@@ -29,15 +26,24 @@ namespace CryptoHeist
         public float hitMarker;
         public bool aiming;
 
-        float camYaw, camPitch, scanTimer, camDist = 3.4f;
+        // Driving input, also sent to the host when we are a client.
+        public float driveThrottle, driveSteer;
+        public bool driveBrake;
+
+        float camYaw, camPitch, scanTimer, camDist = 3.4f, localNextFire;
+        int lastGun;
         GameObject ghost;
         int ghostKind = -1;
         Vector3 aimPoint;
-
-        static readonly KeyCode[] ArrowKeys = { KeyCode.UpArrow, KeyCode.RightArrow, KeyCode.DownArrow, KeyCode.LeftArrow };
+        LineRenderer beam;
 
         void Awake() { I = this; }
-        void OnDestroy() { if (I == this) I = null; if (ghost != null) Destroy(ghost); }
+        void OnDestroy()
+        {
+            if (I == this) I = null;
+            if (ghost != null) Destroy(ghost);
+            if (beam != null) Destroy(beam.gameObject);
+        }
 
         public void SnapCamera(float yaw) { camYaw = yaw; camPitch = 8f; }
 
@@ -47,6 +53,8 @@ namespace CryptoHeist
             if (gm == null || !gm.Playing || actor == null) return;
             if (hitMarker > 0) hitMarker -= Time.deltaTime;
             HUD.prompt = null;
+            driveThrottle = driveSteer = 0;
+            driveBrake = false;
 
             // Windows.
             if (Input.GetKeyDown(KeyCode.B)) { HUD.shopOpen = !HUD.shopOpen; HUD.ledgerOpen = false; }
@@ -59,7 +67,6 @@ namespace CryptoHeist
             bool ui = HUD.shopOpen || HUD.ledgerOpen || gm.paused;
             Cursor.lockState = ui ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = ui;
-            if (gm.paused) return;
 
             if (!ui)
             {
@@ -67,8 +74,7 @@ namespace CryptoHeist
                 camPitch = Mathf.Clamp(camPitch + Input.GetAxisRaw("Mouse Y") * sensitivity, -70f, 75f);
             }
 
-            if (actor.dead) { CancelHack(false); SetBuild(false); focus = null; return; }
-
+            if (actor.dead) { ClearLink(); SetBuild(false); focus = null; return; }
             if (actor.vehicle != null) { UpdateDriving(ui); return; }
 
             // Movement relative to the camera.
@@ -85,41 +91,43 @@ namespace CryptoHeist
             actor.yaw = camYaw;
             actor.pitch = camPitch;
             actor.Move(wish, Input.GetKey(KeyCode.LeftShift) && !ui, Input.GetKeyDown(KeyCode.Space) && !ui);
-            if (ui) { focus = null; return; }
+            if (ui) { focus = null; ClearLink(); return; }
 
             UpdateAimPoint();
             aiming = Input.GetMouseButton(1) && !buildMode;
 
-            // Weapon selection.
-            for (int i = 0; i < 6; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) actor.Select(i);
+            // Weapon selection (the mouse wheel cycles build pieces while building).
+            for (int i = 0; i < 9; i++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + i)) Net.DoSelect(actor, i);
             float scroll = Input.GetAxisRaw("Mouse ScrollWheel");
-            if (scroll != 0 && actor.weapons.Count > 0)
-                actor.Select((actor.cur + (scroll < 0 ? 1 : actor.weapons.Count - 1)) % actor.weapons.Count);
-
-            if (Input.GetKeyDown(KeyCode.G)) SetBuild(!buildMode);
-            if (Input.GetKeyDown(KeyCode.H) && actor.UseMedkit()) HUD.Toast("Medkit used", Color.green);
-
-            if (buildMode) UpdateBuild();
-            else if (hack == null)
+            if (scroll != 0)
             {
-                var w = actor.Weapon;
-                if (w != null)
+                if (buildMode) buildKind = (buildKind + (scroll < 0 ? 1 : BuildPiece.Kinds - 1)) % BuildPiece.Kinds;
+                else if (actor.weapons.Count > 0) Net.DoSelect(actor, (actor.cur + (scroll < 0 ? 1 : actor.weapons.Count - 1)) % actor.weapons.Count);
+            }
+            if (Input.GetKeyDown(KeyCode.Q)) ToggleHackTool();
+            if (Input.GetKeyDown(KeyCode.G)) SetBuild(!buildMode);
+            if (Input.GetKeyDown(KeyCode.H)) Net.DoMedkit(actor);
+
+            var w = actor.Weapon;
+            bool holdingDevice = w != null && w.def.hack && !buildMode;
+            if (buildMode) UpdateBuild();
+            else if (w != null && !w.def.hack)
+            {
+                bool trigger = w.def.auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
+                if (trigger && Time.time >= localNextFire)
                 {
-                    bool trigger = w.def.auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
-                    if (trigger)
-                    {
-                        Vector3 eye = actor.EyePos;
-                        Vector3 dir = (aimPoint - eye).normalized;
-                        // Hip fire is looser than aiming down sights.
-                        if (!aiming) dir = Combat.Spread(dir, 1.2f + actor.moveSpeed * 0.15f);
-                        actor.Fire(eye, dir);
-                    }
-                    if (Input.GetKeyDown(KeyCode.R)) actor.StartReload();
+                    Vector3 eye = actor.EyePos;
+                    Vector3 dir = (aimPoint - eye).normalized;
+                    // Hip fire is looser than aiming down sights.
+                    if (!aiming && !w.def.c4 && !w.def.rocket) dir = Combat.Spread(dir, 1.2f + actor.moveSpeed * 0.15f);
+                    if (Net.IsClient) localNextFire = Time.time + w.def.interval * 0.9f;
+                    Net.DoFire(actor, dir);
                 }
+                if (Input.GetKeyDown(KeyCode.R)) Net.DoReload(actor);
             }
 
-            UpdateHack();
+            UpdateHackTool(holdingDevice);
             UpdateInteract();
         }
 
@@ -150,6 +158,12 @@ namespace CryptoHeist
             cam.transform.rotation = rot;
             float fov = aiming && !driving ? Mathf.Lerp(48f, 20f, sniper) : 72f;
             cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, 14f * Time.deltaTime);
+
+            if (beam != null && beam.enabled && linkTarget != null && actor.model != null)
+            {
+                beam.SetPosition(0, actor.model.MuzzlePos);
+                beam.SetPosition(1, linkTarget.HackPoint);
+            }
         }
 
         void UpdateAimPoint()
@@ -169,36 +183,49 @@ namespace CryptoHeist
         void UpdateDriving(bool ui)
         {
             var v = actor.vehicle;
-            CancelHack(false);
+            ClearLink();
             SetBuild(false);
             focus = null;
             aiming = false;
-            if (ui) { v.Drive(0, 0, true); return; }
-            float throttle = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
-            float steer = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
-            v.Drive(throttle, steer, Input.GetKey(KeyCode.Space));
-            if (Input.GetKeyDown(KeyCode.E)) v.Exit();
+            if (!ui)
+            {
+                driveThrottle = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
+                driveSteer = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+                driveBrake = Input.GetKey(KeyCode.Space);
+                if (Input.GetKeyDown(KeyCode.E)) { Net.DoExitVehicle(actor); return; }
+            }
+            else driveBrake = true;
+            if (Net.Authority) v.Drive(driveThrottle, driveSteer, driveBrake);
         }
 
         // ------------------------------------------------------------------ hacking device
 
-        bool Hackable(IHackable h, out float score)
+        void ToggleHackTool()
         {
-            score = 0;
+            int tool = -1;
+            for (int i = 0; i < actor.weapons.Count; i++) if (actor.weapons[i].def.hack) tool = i;
+            if (tool < 0) return;
+            if (actor.cur == tool) Net.DoSelect(actor, Mathf.Clamp(lastGun, 0, actor.weapons.Count - 1));
+            else { lastGun = actor.cur; Net.DoSelect(actor, tool); }
+            SetBuild(false);
+        }
+
+        public float ChannelTime(IHackable h)
+        {
+            return h.HackDifficulty * 0.6f * (1f - 0.2f * actor.hackSpeedLvl);
+        }
+
+        bool Hackable(IHackable h, bool needAim)
+        {
             var comp = h as Component;
             if (comp == null || ReferenceEquals(h, actor) || !h.CanHack(actor)) return false;
             Vector3 eye = actor.EyePos;
-            Vector3 to = h.HackPoint - eye;
-            float d = to.magnitude;
-            if (d > actor.HackRange) return false;
-            float angle = Vector3.Angle(cam.transform.forward, h.HackPoint - cam.transform.position);
-            if (angle > 24f) return false;
+            if ((h.HackPoint - eye).magnitude > actor.HackRange) return false;
+            if (needAim && Vector3.Angle(cam.transform.forward, h.HackPoint - cam.transform.position) > 28f) return false;
             Transform ignore = comp.transform;
             var victim = h as Actor;
             if (victim != null) ignore = victim.HitRoot;
-            if (!Combat.HasLOS(eye, h.HackPoint, actor.HitRoot, ignore)) return false;
-            score = angle + d * 0.2f;
-            return true;
+            return Combat.HasLOS(eye, h.HackPoint, actor.HitRoot, ignore);
         }
 
         IHackable FindHackTarget()
@@ -208,105 +235,77 @@ namespace CryptoHeist
             var list = World.Hackables;
             for (int i = 0; i < list.Count; i++)
             {
-                float s;
-                if (Hackable(list[i], out s) && s < bestScore) { bestScore = s; best = list[i]; }
+                var h = list[i];
+                if (!Hackable(h, true)) continue;
+                float score = Vector3.Angle(cam.transform.forward, h.HackPoint - cam.transform.position) + (h.HackPoint - actor.EyePos).magnitude * 0.3f;
+                if (h is Actor) score -= 12f;      // wallets first
+                if (score < bestScore) { bestScore = score; best = h; }
             }
             return best;
         }
 
-        void UpdateHack()
+        void ClearLink()
         {
+            linkTarget = null;
+            linkProgress = 0;
+            actor.hackTargetId = -1;
+            actor.hackProgress = 0;
+            if (beam != null) beam.enabled = false;
+        }
+
+        void UpdateHackTool(bool holdingDevice)
+        {
+            if (!holdingDevice) { hackCandidate = null; ClearLink(); return; }
             scanTimer -= Time.deltaTime;
             if (scanTimer <= 0)
             {
-                scanTimer = 0.15f;
-                hackCandidate = hack == null && actor.hackCooldown <= 0 ? FindHackTarget() : null;
+                scanTimer = 0.1f;
+                hackCandidate = actor.hackCooldown <= 0 ? FindHackTarget() : null;
             }
 
-            if (Input.GetKeyDown(KeyCode.Q))
-            {
-                if (hack != null) CancelHack(true);
-                else if (actor.hackCooldown > 0) { HUD.Toast("Hacking device recharging " + actor.hackCooldown.ToString("0.0") + "s", Color.gray); Sfx.Play2D("error", 0.5f); }
-                else
-                {
-                    var t = FindHackTarget();
-                    if (t == null) { HUD.Toast("No hackable target in range - aim at an enemy, ATM, turret or door", Color.gray); Sfx.Play2D("error", 0.5f); }
-                    else StartHack(t);
-                }
-            }
-            if (hack == null) return;
+            bool held = Input.GetMouseButton(0) && actor.hackCooldown <= 0;
+            if (!held) { ClearLink(); return; }
 
-            // The link needs range and line of sight for the whole breach.
-            var comp = hack.target as Component;
-            bool linked = comp != null && hack.target.CanHack(actor)
-                && Vector3.Distance(hack.target.HackPoint, actor.EyePos) <= actor.HackRange + 3f;
-            if (linked)
+            // Hold the trigger near a target: the link builds while it stays in range and in sight.
+            if (linkTarget == null)
             {
-                var asActor = hack.target as Actor;
-                linked = Combat.HasLOS(actor.EyePos, hack.target.HackPoint, actor.HitRoot, asActor != null ? asActor.HitRoot : comp.transform);
+                linkTarget = hackCandidate;
+                linkProgress = 0;
+                if (linkTarget != null) Sfx.Play2D("beep", 0.6f);
             }
-            if (!linked)
+            if (linkTarget == null) return;
+            if (!Hackable(linkTarget, false))
             {
-                CancelHack(true);
-                HUD.Toast("Link lost - keep the target in range and in sight", Color.red);
+                ClearLink();
+                HUD.Toast("Link lost - stay close and keep them in sight", Color.red);
+                Sfx.Play2D("error", 0.5f);
                 return;
             }
-            var victim = hack.target as Actor;
-            if (victim != null) { victim.hackedBy = actor; victim.hackedProgress = hack.index / (float)hack.seq.Length; }
 
-            hack.timeLeft -= Time.deltaTime;
-            if (hack.timeLeft <= 0)
+            linkProgress += Time.deltaTime / ChannelTime(linkTarget);
+            var net = linkTarget as INetObj;
+            actor.hackTargetId = net != null ? net.NetId : -1;
+            actor.hackProgress = linkProgress;
+            if (beam == null)
             {
-                CancelHack(true);
-                HUD.Toast("Breach timed out", Color.red);
-                return;
+                var g = new GameObject("HackBeam");
+                g.transform.SetParent(World.Root, false);
+                beam = g.AddComponent<LineRenderer>();
+                beam.sharedMaterial = Art.Unlit(new Color(World.HackColor.r, World.HackColor.g, World.HackColor.b, 0.8f));
+                beam.positionCount = 2;
+                beam.startWidth = 0.05f;
+                beam.endWidth = 0.02f;
+                beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            for (int k = 0; k < 4; k++)
+            beam.enabled = true;
+
+            if (linkProgress >= 1f)
             {
-                if (!Input.GetKeyDown(ArrowKeys[k])) continue;
-                if (hack.seq[hack.index] == k)
-                {
-                    hack.index++;
-                    Sfx.Play2D("key");
-                    if (hack.index >= hack.seq.Length)
-                    {
-                        var t = hack.target;
-                        hack = null;
-                        actor.hackCooldown = 5f;
-                        Sfx.Play2D("hack");
-                        t.OnHacked(actor);
-                        HUD.Toast("BREACH COMPLETE: " + t.HackName, World.HackColor);
-                        return;
-                    }
-                }
-                else
-                {
-                    // Wrong key: lose progress and time.
-                    hack.index = Mathf.Max(0, hack.index - 2);
-                    hack.timeLeft -= 0.6f;
-                    Sfx.Play2D("error", 0.5f);
-                }
-                break;
+                var t = linkTarget;
+                ClearLink();
+                Net.DoHack(actor, t);
+                if (Net.IsClient) actor.hackCooldown = Mathf.Max(actor.hackCooldown, 1f);   // placeholder until the host's cooldown arrives
             }
-        }
-
-        void StartHack(IHackable t)
-        {
-            int len = Mathf.Clamp(t.HackDifficulty - actor.hackSpeedLvl, 3, 9);
-            hack = new HackSession { target = t, seq = new int[len], index = 0 };
-            for (int i = 0; i < len; i++) hack.seq[i] = Random.Range(0, 4);
-            hack.total = hack.timeLeft = 2.5f + len * 1.1f;
-            actor.revealTimer = Mathf.Max(actor.revealTimer, 4f);
-            Sfx.Play2D("beep");
-        }
-
-        void CancelHack(bool penalty)
-        {
-            if (hack == null) return;
-            var victim = hack.target as Actor;
-            if (victim != null && victim.hackedBy == actor) { victim.hackedBy = null; victim.hackedProgress = 0; }
-            hack = null;
-            if (penalty) { actor.hackCooldown = 3f; Sfx.Play2D("error", 0.5f); }
         }
 
         // ------------------------------------------------------------------ building
@@ -319,30 +318,37 @@ namespace CryptoHeist
 
         void UpdateBuild()
         {
-            if (Input.GetKeyDown(KeyCode.R)) buildKind = 1 - buildKind;
+            if (Input.GetKeyDown(KeyCode.R)) buildKind = (buildKind + 1) % BuildPiece.Kinds;
             if (Input.GetMouseButtonDown(1)) { SetBuild(false); return; }
             if (ghost == null || ghostKind != buildKind)
             {
                 if (ghost != null) Destroy(ghost);
-                ghost = BuildPiece.MakeVisual(World.Root, buildKind, Art.Unlit(new Color(0.3f, 0.8f, 1f, 0.35f)), false);
+                Transform unused;
+                ghost = BuildPiece.MakeVisual(World.Root, buildKind, Art.Unlit(new Color(0.3f, 0.8f, 1f, 0.35f)), false, out unused);
                 ghostKind = buildKind;
             }
+            bool equipment = buildKind >= BuildPiece.RigKit;
             float yaw = Mathf.Round(camYaw / 90f) * 90f;
-            Vector3 p = actor.transform.position + Quaternion.Euler(0, camYaw, 0) * Vector3.forward * (buildKind == 0 ? 3f : 3.6f);
-            p.x = Mathf.Round(p.x / City.Cell) * City.Cell;
-            p.z = Mathf.Round(p.z / City.Cell) * City.Cell;
-            p.y = actor.transform.position.y;
+            float reach = equipment ? 2.4f : (buildKind == BuildPiece.Ramp ? 3.6f : 3f);
+            float snap = equipment ? 1f : City.Cell;
+            Vector3 p = actor.transform.position + Quaternion.Euler(0, camYaw, 0) * Vector3.forward * reach;
+            p.x = Mathf.Round(p.x / snap) * snap;
+            p.z = Mathf.Round(p.z / snap) * snap;
+            // Storeys are 3 m, so pieces stack into multi-floor bases.
+            p.y = Mathf.Round(actor.transform.position.y / 3f) * 3f;
             ghost.transform.position = p;
             ghost.transform.rotation = Quaternion.Euler(0, yaw, 0);
 
             if (Input.GetMouseButtonDown(0))
             {
-                if (actor.mats <= 0) { HUD.Toast("Out of build materials - buy more in the shop (B)", Color.gray); Sfx.Play2D("error", 0.5f); }
-                else
+                int have = buildKind == BuildPiece.RigKit ? actor.rigKits : (buildKind == BuildPiece.TurretKit ? actor.turretKits : actor.mats);
+                int need = equipment ? 1 : BuildPiece.Cost[buildKind];
+                if (have < need)
                 {
-                    actor.mats--;
-                    BuildPiece.Place(p, yaw, buildKind, actor);
+                    HUD.Toast(equipment ? "You don't own one - buy it in the shop (B)" : "Not enough build materials - buy more in the shop (B)", Color.gray);
+                    Sfx.Play2D("error", 0.5f);
                 }
+                else Net.DoBuild(actor, buildKind, p, yaw);
             }
         }
 
@@ -359,7 +365,7 @@ namespace CryptoHeist
                     if ((o.transform.position - actor.transform.position).sqrMagnitude > 9f) continue;
                     focus = null;
                     HUD.prompt = "E - ARREST " + o.displayName;
-                    if (Input.GetKeyDown(KeyCode.E)) o.Arrest(actor);
+                    if (Input.GetKeyDown(KeyCode.E)) Net.DoArrest(actor, o);
                     return;
                 }
             }
@@ -381,7 +387,7 @@ namespace CryptoHeist
             HUD.prompt = focus.Prompt(actor);
             if (focus.HoldTime <= 0)
             {
-                if (Input.GetKeyDown(KeyCode.E)) focus.Interact(actor);
+                if (Input.GetKeyDown(KeyCode.E)) Net.DoInteract(actor, focus);
                 return;
             }
             if (Input.GetKey(KeyCode.E))
@@ -390,9 +396,7 @@ namespace CryptoHeist
                 if (holdProgress >= 1f)
                 {
                     holdProgress = 0;
-                    var f = focus;
-                    focus = null;
-                    f.Interact(actor);
+                    Net.DoInteract(actor, focus);
                 }
             }
             else holdProgress = 0;

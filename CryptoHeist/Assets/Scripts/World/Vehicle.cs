@@ -1,9 +1,10 @@
+using System.IO;
 using UnityEngine;
 
 namespace CryptoHeist
 {
     /// <summary>Arcade car. Drivable, destructible, can run people over, and can be remotely killed with the hacking device.</summary>
-    public class Vehicle : MonoBehaviour, IDamageable, IHackable, IInteractable
+    public class Vehicle : MonoBehaviour, IDamageable, IHackable, IInteractable, INetObj
     {
         public Actor driver;
         public float hp = 300f;
@@ -14,7 +15,9 @@ namespace CryptoHeist
         Transform[] wheels;
         Renderer lightL, lightR;
         float throttle, steer;
-        bool brake;
+        bool brake, netInit;
+        Vector3 netPos;
+        float netYaw;
 
         public static Vehicle Create(Vector3 pos, float yaw, bool police, Color color)
         {
@@ -28,28 +31,8 @@ namespace CryptoHeist
             v.cc.center = new Vector3(0, 1.05f, 0);
             v.cc.stepOffset = 0.3f;
 
-            Material body = Art.Lit(police ? new Color(0.9f, 0.9f, 0.93f) : color);
-            Material dark = Art.Lit(new Color(0.07f, 0.07f, 0.08f));
-            Art.Box(t, new Vector3(0, 0.62f, 0), new Vector3(1.9f, 0.6f, 4.3f), body, false);
-            Art.Box(t, new Vector3(0, 1.15f, -0.2f), new Vector3(1.7f, 0.55f, 2.2f), Art.Lit(new Color(0.12f, 0.16f, 0.22f)), false);
-            Art.Box(t, new Vector3(0, 1.44f, -0.2f), new Vector3(1.72f, 0.06f, 2.24f), body, false);
-            Art.Box(t, new Vector3(0, 0.5f, 2.17f), new Vector3(1.6f, 0.2f, 0.06f), Art.Unlit(new Color(1f, 0.95f, 0.8f)), false);
-            Art.Box(t, new Vector3(0, 0.6f, -2.17f), new Vector3(1.6f, 0.15f, 0.06f), Art.Unlit(new Color(0.8f, 0.05f, 0.05f)), false);
-            if (police)
-            {
-                Art.Box(t, new Vector3(0, 0.62f, 0), new Vector3(1.92f, 0.2f, 4.32f), Art.Lit(new Color(0.1f, 0.2f, 0.6f)), false);
-                v.lightL = Art.Box(t, new Vector3(-0.4f, 1.55f, -0.2f), new Vector3(0.6f, 0.16f, 0.3f), Art.UnlitUnique(Color.red), false).GetComponent<Renderer>();
-                v.lightR = Art.Box(t, new Vector3(0.4f, 1.55f, -0.2f), new Vector3(0.6f, 0.16f, 0.3f), Art.UnlitUnique(Color.blue), false).GetComponent<Renderer>();
-            }
-            v.wheels = new Transform[4];
-            int k = 0;
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                {
-                    var w = Art.Cyl(t, new Vector3(sx * 0.95f, 0.36f, sz * 1.35f), new Vector3(0.72f, 0.14f, 0.72f), dark);
-                    w.transform.localRotation = Quaternion.Euler(0, 0, 90);
-                    v.wheels[k++] = w.transform;
-                }
+            Models.Car(t, police, color, out v.wheels, out v.lightL, out v.lightR);
+            Net.Register(v);
             return v;
         }
 
@@ -64,6 +47,24 @@ namespace CryptoHeist
         void Update()
         {
             float dt = Time.deltaTime;
+            foreach (var wheel in wheels) wheel.Rotate(speed * dt * 160f, 0, 0, Space.Self);
+            if (police && lightL != null)
+            {
+                bool flash = driver != null && Mathf.Repeat(Time.time * 3f, 1f) < 0.5f;
+                lightL.sharedMaterial.color = flash ? Color.red : new Color(0.3f, 0, 0);
+                lightR.sharedMaterial.color = (driver != null && !flash) ? Color.blue : new Color(0, 0, 0.3f);
+            }
+            if (!Net.Authority)
+            {
+                // Mirror: glide toward the host's latest transform.
+                if (netInit)
+                {
+                    float k = 1f - Mathf.Exp(-12f * dt);
+                    transform.position = Vector3.Lerp(transform.position, netPos, k);
+                    transform.rotation = Quaternion.Euler(0, Mathf.LerpAngle(transform.eulerAngles.y, netYaw, k), 0);
+                }
+                return;
+            }
             if (lockTimer > 0) lockTimer -= dt;
             if (driver == null || lockTimer > 0) { throttle = 0; steer = 0; brake = driver == null; }
 
@@ -87,14 +88,6 @@ namespace CryptoHeist
             float actual = dt > 0 ? moved.magnitude / dt : 0;
             if (Mathf.Abs(speed) > 4f && actual < Mathf.Abs(speed) * 0.45f) speed *= 0.3f;   // hit something solid
 
-            foreach (var w in wheels) w.Rotate(0, speed * dt * 160f, 0, Space.Self);
-            if (police && lightL != null)
-            {
-                bool flash = driver != null && Mathf.Repeat(Time.time * 3f, 1f) < 0.5f;
-                lightL.sharedMaterial.color = flash ? Color.red : new Color(0.3f, 0, 0);
-                lightR.sharedMaterial.color = (driver != null && !flash) ? Color.blue : new Color(0, 0, 0.3f);
-            }
-
             // Running people over.
             if (driver != null && Mathf.Abs(speed) > 7f)
             {
@@ -113,33 +106,44 @@ namespace CryptoHeist
             }
         }
 
-        public void Enter(Actor a)
+        /// <summary>Seat an actor (visual + state). Used by the host's Enter and by client mirrors.</summary>
+        public void Attach(Actor a)
         {
-            if (driver != null || a.vehicle != null || a.dead) return;
             driver = a;
             a.vehicle = this;
-            a.cc.enabled = false;
+            if (a.cc != null) a.cc.enabled = false;
             a.transform.SetParent(transform, false);
             a.transform.localPosition = new Vector3(0, 0.3f, 0);
             a.transform.localRotation = Quaternion.identity;
             if (a.model != null) a.model.gameObject.SetActive(false);
         }
 
+        public void Detach()
+        {
+            var a = driver;
+            driver = null;
+            if (a == null) return;
+            a.vehicle = null;
+            a.transform.SetParent(World.Root, true);
+            if (a.model != null) a.model.gameObject.SetActive(true);
+        }
+
+        public void Enter(Actor a)
+        {
+            if (driver != null || a.vehicle != null || a.dead) return;
+            Attach(a);
+        }
+
         public void Exit()
         {
             if (driver == null) return;
             var a = driver;
-            driver = null;
-            a.vehicle = null;
-            a.transform.SetParent(World.Root, true);
+            Detach();
             Vector3 side = transform.position - transform.right * 2.2f;
             if (City.I != null && City.I.IsBlockedAt(side)) side = transform.position + transform.right * 2.2f;
             side.y = transform.position.y + 0.2f;
-            a.transform.position = side;
-            a.yaw = transform.eulerAngles.y;
-            a.transform.rotation = Quaternion.Euler(0, a.yaw, 0);
-            if (a.model != null) a.model.gameObject.SetActive(true);
             if (!a.dead) a.cc.enabled = true;
+            a.Teleport(side, transform.eulerAngles.y);
         }
 
         public void TakeDamage(float amount, Actor attacker, Vector3 point)
@@ -151,10 +155,10 @@ namespace CryptoHeist
             var d = driver;
             Exit();
             Vector3 at = transform.position + Vector3.up;
-            Destroy(gameObject);
+            Net.Despawn(this);
             Combat.Explosion(at, 7f, 90f, attacker);
             HUD.Feed((police ? "A patrol car" : "A car") + " exploded", new Color(1f, 0.6f, 0.2f));
-            if (d != null && d.isPlayer) HUD.Toast("Your ride blew up!", Color.red);
+            if (d != null) d.Toast("Your ride blew up!", Color.red);
         }
 
         // Hack: kill the engine and throw the driver out.
@@ -186,5 +190,23 @@ namespace CryptoHeist
             return lockTimer > 0 ? "Engine bricked by a hack..." : "E - drive";
         }
         public void Interact(Actor a) { if (lockTimer <= 0) Enter(a); }
+
+        public int NetId { get; set; }
+        public bool NetSync { get { return true; } }
+        public void NetWrite(BinaryWriter w) { Net.W(transform.position); w.Write(transform.eulerAngles.y); w.Write(speed); w.Write(hp); w.Write(lockTimer); }
+        public void NetRead(BinaryReader r)
+        {
+            netPos = Net.RV(r);
+            netYaw = r.ReadSingle();
+            speed = r.ReadSingle();
+            hp = r.ReadSingle();
+            lockTimer = r.ReadSingle();
+            if (!netInit || (transform.position - netPos).sqrMagnitude > 64f)
+            {
+                transform.position = netPos;
+                transform.rotation = Quaternion.Euler(0, netYaw, 0);
+            }
+            netInit = true;
+        }
     }
 }

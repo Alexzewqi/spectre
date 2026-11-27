@@ -62,8 +62,15 @@ namespace CryptoHeist
             return c;
         }
 
-        /// <summary>Positional one-shot.</summary>
+        /// <summary>Positional one-shot, heard by every connected player.</summary>
         public static void Play(string name, Vector3 pos, float volume = 1f)
+        {
+            PlayLocal(name, pos, volume);
+            Net.FxSound(name, pos, volume);
+        }
+
+        /// <summary>Positional one-shot on this machine only.</summary>
+        public static void PlayLocal(string name, Vector3 pos, float volume)
         {
             var c = Clip(name);
             if (c != null) AudioSource.PlayClipAtPoint(c, pos, volume);
