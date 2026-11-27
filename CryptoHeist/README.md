@@ -22,6 +22,12 @@ scenes to set up, and if a model file is missing the game falls back to a code-g
 The project uses the legacy Input Manager (`Input.GetKey`). If you move it into a project that only
 enables the new Input System, set *Player > Active Input Handling* to **Both**.
 
+## Better graphics
+
+The bundled art is free low-poly. For a realistic look follow `docs/REALISTIC.md`: switch to URP,
+add an `Environment` object with your own camera, sun and post-processing, and drop realistic models
+into `Assets/Resources/Custom`. The game uses whatever it finds there, no code changes needed.
+
 ## Multiplayer
 
 - **Host:** type a name and pick *Play as Cop* or *Play as Robber*. Every match listens on

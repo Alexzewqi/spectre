@@ -17,6 +17,8 @@ namespace CryptoHeist
             // The game brings its own camera and sun; switch off whatever the open scene had.
             foreach (var go in SceneManager.GetActiveScene().GetRootGameObjects())
             {
+                // A root object called "Environment" is yours: its camera, sun, sky and post-processing are kept and used.
+                if (go.name == "Environment") { GameManager.UserEnvironment = go; continue; }
                 if (go.GetComponentInChildren<Camera>() != null || go.GetComponentInChildren<Light>() != null || go.GetComponentInChildren<AudioListener>() != null)
                     go.SetActive(false);
             }
@@ -29,6 +31,8 @@ namespace CryptoHeist
     public class GameManager : MonoBehaviour
     {
         public static GameManager I;
+        /// <summary>Optional scene object named "Environment" holding your own camera and lighting.</summary>
+        public static GameObject UserEnvironment;
         public enum State { Menu, Playing, Over }
 
         public const float MatchLength = 1200f;
@@ -67,30 +71,87 @@ namespace CryptoHeist
             Application.runInBackground = true;     // a host must keep simulating when its window loses focus
             gameObject.AddComponent<HUD>();
 
-            var cg = new GameObject("Main Camera");
-            cg.tag = "MainCamera";
-            cg.transform.SetParent(transform, false);
-            cam = cg.AddComponent<Camera>();
+            // Camera: yours if the scene has an Environment with one, otherwise a plain one.
+            if (UserEnvironment != null) cam = UserEnvironment.GetComponentInChildren<Camera>();
+            if (cam == null)
+            {
+                var cg = new GameObject("Main Camera");
+                cg.tag = "MainCamera";
+                cg.transform.SetParent(transform, false);
+                cam = cg.AddComponent<Camera>();
+                cam.backgroundColor = new Color(0.45f, 0.62f, 0.85f);
+            }
             cam.nearClipPlane = 0.15f;
             cam.farClipPlane = 700f;
             cam.fieldOfView = 72f;
-            cam.backgroundColor = new Color(0.45f, 0.62f, 0.85f);
-            cam.clearFlags = RenderSettings.skybox != null ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
-            cg.AddComponent<AudioListener>();
+            if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
+            EnablePostProcessing(cam);
 
-            var sg = new GameObject("Sun");
-            sg.transform.SetParent(transform, false);
-            sg.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
-            var sun = sg.AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.86f);
-            sun.intensity = 1.05f;
-            sun.shadows = LightShadows.Soft;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.6f, 0.63f, 0.72f);
-            QualitySettings.shadowDistance = 130f;
+            bool ownLighting = UserEnvironment == null || UserEnvironment.GetComponentInChildren<Light>() == null;
+            if (ownLighting)
+            {
+                var sg = new GameObject("Sun");
+                sg.transform.SetParent(transform, false);
+                sg.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
+                var sun = sg.AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.color = new Color(1f, 0.94f, 0.84f);
+                sun.intensity = 1.1f;
+                sun.shadows = LightShadows.Soft;
+                sun.shadowStrength = 0.85f;
+                RenderSettings.sun = sun;
+
+                // Sky, sky-driven ambient light and distance haze. All built in, no packages needed.
+                var skyShader = Shader.Find("Skybox/Procedural");
+                if (skyShader != null)
+                {
+                    var sky = new Material(skyShader);
+                    if (sky.HasProperty("_AtmosphereThickness")) sky.SetFloat("_AtmosphereThickness", 1.1f);
+                    if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", 1.25f);
+                    if (sky.HasProperty("_GroundColor")) sky.SetColor("_GroundColor", new Color(0.36f, 0.38f, 0.42f));
+                    RenderSettings.skybox = sky;
+                    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
+                    RenderSettings.ambientIntensity = 1.15f;
+                    DynamicGI.UpdateEnvironment();
+                    cam.clearFlags = CameraClearFlags.Skybox;
+                }
+                else
+                {
+                    RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                    RenderSettings.ambientLight = new Color(0.6f, 0.63f, 0.72f);
+                    cam.clearFlags = RenderSettings.skybox != null ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+                }
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogDensity = 0.0032f;
+                RenderSettings.fogColor = new Color(0.62f, 0.7f, 0.8f);
+            }
+            QualitySettings.shadowDistance = 150f;
+            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.antiAliasing = 4;
+            QualitySettings.pixelLightCount = Mathf.Max(QualitySettings.pixelLightCount, 6);
 
             BuildWorld();
+        }
+
+        /// <summary>
+        /// On URP / HDRP the camera only shows a Volume's bloom, tonemapping and so on when
+        /// post-processing is switched on in its pipeline camera data. Done by reflection so
+        /// the project still compiles when no render-pipeline package is installed.
+        /// </summary>
+        static void EnablePostProcessing(Camera camera)
+        {
+            try
+            {
+                foreach (var c in camera.GetComponents<Component>())
+                {
+                    if (c == null || c.GetType().Name != "UniversalAdditionalCameraData") continue;
+                    var prop = c.GetType().GetProperty("renderPostProcessing");
+                    if (prop != null && prop.CanWrite) prop.SetValue(c, true, null);
+                }
+            }
+            catch (System.Exception) { }
         }
 
         void OnApplicationQuit() { Net.Stop(); }

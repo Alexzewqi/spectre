@@ -26,6 +26,9 @@ namespace CryptoHeist.EditorTools
         [MenuItem("Crypto Heist/Create + Open Game Scene")]
         public static void CreateScene()
         {
+            // Linear colour space is what physically based lighting expects.
+            if (PlayerSettings.colorSpace != ColorSpace.Linear) PlayerSettings.colorSpace = ColorSpace.Linear;
+            Directory.CreateDirectory("Assets/Resources/Custom/Anim");
             Directory.CreateDirectory("Assets/Scenes");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EditorSceneManager.SaveScene(scene, ScenePath);

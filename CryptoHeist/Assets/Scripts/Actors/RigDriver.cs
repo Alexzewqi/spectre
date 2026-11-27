@@ -31,7 +31,7 @@ namespace CryptoHeist
         AnimationMixerPlayable mixer;
         readonly AnimationClipPlayable[] playables = new AnimationClipPlayable[4];
         readonly AnimationClip[] clips = new AnimationClip[4];
-        bool hasGraph;
+        bool hasGraph, custom;
         int hold;                                           // 0 empty, 1 sidearm, 2 long gun, 3 gadget
         float clock;
 
@@ -44,7 +44,11 @@ namespace CryptoHeist
         public static RigDriver TryCreate(Transform modelRoot, Team team, int variant)
         {
             if (variant < 0) variant = -variant;
-            string name = Roster[variant % Roster.Length];
+            // Your own characters first: Resources/Custom/Cop, Cop_1..4, Robber, Robber_1..4.
+            string own = team == Team.Cops ? "Cop" : "Robber";
+            string name = own + "_" + (variant % 4 + 1);
+            if (!Kit.Has(name)) name = own;
+            if (!Kit.Has(name)) name = Roster[variant % Roster.Length];
             if (!Kit.Has(name)) return null;
             var rig = modelRoot.gameObject.AddComponent<RigDriver>();
             try
@@ -79,24 +83,40 @@ namespace CryptoHeist
             modelName = name;
             holder = Kit.Spawn(name, transform, Vector3.zero, 0, Kit.ScaleToFit(name, 1, 1.8f));
 
-            upperR = FindDeep(holder, "UpperArm.R"); palmR = FindDeep(holder, "Palm.R");
-            upperL = FindDeep(holder, "UpperArm.L"); palmL = FindDeep(holder, "Palm.L");
-            head = FindDeep(holder, "Head"); headEnd = FindDeep(holder, "Head_end");
-
+            custom = Kit.IsCustom(name);
             animator = holder.GetComponentInChildren<Animator>();
             if (animator == null && holder.childCount > 0) animator = holder.GetChild(0).gameObject.AddComponent<Animator>();
+
+            if (animator != null && animator.isHuman)
+            {
+                // Any humanoid rig (Mixamo, store characters): ask the avatar for the bones.
+                upperR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm); palmR = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                upperL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm); palmL = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                head = animator.GetBoneTransform(HumanBodyBones.Head);
+            }
+            else
+            {
+                upperR = FindDeep(holder, "UpperArm.R"); palmR = FindDeep(holder, "Palm.R");
+                upperL = FindDeep(holder, "UpperArm.L"); palmL = FindDeep(holder, "Palm.L");
+                head = FindDeep(holder, "Head"); headEnd = FindDeep(holder, "Head_end");
+            }
+
             if (animator != null)
             {
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-                foreach (var c in Resources.LoadAll<AnimationClip>("Quaternius/" + name))
+                // Clips inside the character file, then any shared clips in Resources/Custom/Anim.
+                PickClips(Resources.LoadAll<AnimationClip>(Kit.PathOf(name)));
+                if (custom)
                 {
-                    string n = c.name;
-                    if (n.StartsWith("__preview__")) continue;
-                    if (n.Contains("Idle")) clips[0] = c;
-                    else if (n.Contains("Walk")) clips[1] = c;
-                    else if (n.Contains("Run") && !n.Contains("Jump")) clips[2] = c;
-                    else if (n.Contains("Death")) clips[3] = c;
+                    // Shared animation files are matched by FILE name (Mixamo names every clip "mixamo.com").
+                    string[] files = { "Idle", "Walk", "Run", "Death" };
+                    for (int i = 0; i < 4; i++)
+                    {
+                        if (clips[i] != null) continue;
+                        foreach (var c in Resources.LoadAll<AnimationClip>("Custom/Anim/" + files[i]))
+                            if (!c.name.StartsWith("__preview__")) { clips[i] = c; break; }
+                    }
                 }
                 if (clips[0] != null)
                 {
@@ -119,7 +139,7 @@ namespace CryptoHeist
                 }
             }
 
-            Recolour();
+            if (!custom) Recolour();      // custom characters keep the materials their artist made
 
             gunMount = Art.Empty("GunMount", transform, new Vector3(0.15f, 1.3f, 0.35f));
             // Duffel bag on the back, shown while carrying loot.
@@ -127,13 +147,29 @@ namespace CryptoHeist
             Art.Box(bag.transform, new Vector3(0, 0.25f, -0.52f), new Vector3(0.7f, 0.12f, 0.1f), Art.Lit(World.CoinColor), false);
             Art.Box(bag.transform, new Vector3(0, 0.52f, 0), new Vector3(0.9f, 0.1f, 0.9f), Art.Lit(new Color(0.2f, 0.22f, 0.14f)), false);
             bag.SetActive(false);
-            if (team == Team.Cops)
+            if (team == Team.Cops && !custom)
             {
                 cap = Art.Empty("Cap", transform, new Vector3(0, 1.78f, 0));
                 var navy = Art.Lit(new Color(0.07f, 0.09f, 0.22f));
                 Art.Cyl(cap, new Vector3(0, 0.02f, 0), new Vector3(0.3f, 0.045f, 0.3f), navy);
                 Art.Box(cap, new Vector3(0, -0.01f, 0.17f), new Vector3(0.24f, 0.025f, 0.16f), navy, false);
                 Art.Box(cap, new Vector3(0, 0.03f, 0.145f), new Vector3(0.07f, 0.06f, 0.02f), Art.Lit(World.CoinColor), false);
+            }
+        }
+
+        /// <summary>Slot clips by name: idle, walk, run (or jog / sprint), death (or dying / die). First match wins.</summary>
+        void PickClips(AnimationClip[] found)
+        {
+            foreach (var c in found)
+            {
+                string n = c.name.ToLowerInvariant();
+                if (n.StartsWith("__preview__")) continue;
+                int slot = -1;
+                if (n.Contains("idle")) slot = 0;
+                else if (n.Contains("walk")) slot = 1;
+                else if ((n.Contains("run") || n.Contains("jog") || n.Contains("sprint")) && !n.Contains("jump")) slot = 2;
+                else if (n.Contains("death") || n.Contains("dying") || n.Contains("die")) slot = 3;
+                if (slot >= 0 && clips[slot] == null) clips[slot] = c;
             }
         }
 

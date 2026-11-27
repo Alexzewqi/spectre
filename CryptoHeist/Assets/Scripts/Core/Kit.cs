@@ -13,19 +13,51 @@ namespace CryptoHeist
     /// </summary>
     public static class Kit
     {
-        const string Folder = "Quaternius/";
+        const string Folder = "Quaternius/", CustomFolder = "Custom/";
         static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
+        static readonly Dictionary<string, string> paths = new Dictionary<string, string>();
         static readonly Dictionary<string, Bounds> measured = new Dictionary<string, Bounds>();
+
+        /// <summary>
+        /// Your own art wins: put a model or prefab in Assets/Resources/Custom under one of these
+        /// slot names and it replaces the bundled model everywhere. See docs/REALISTIC.md.
+        /// </summary>
+        static readonly Dictionary<string, string> Slots = new Dictionary<string, string>
+        {
+            { "Car_Cop", "Car_Police" }, { "Car_NormalCar1", "Car_1" }, { "Car_SportsCar", "Car_2" }, { "Car_NormalCar2", "Car_3" },
+            { "Car_SUV", "Car_4" }, { "Car_Taxi", "Car_5" }, { "Car_SportsCar2", "Car_6" },
+            { "Building4", "Building_1" }, { "Building3_Big", "Building_2" }, { "Building1_Small", "Building_3" },
+            { "Building2_Small", "Building_4" }, { "Building3_Small", "Building_5" },
+            { "Streetlight_Single", "Streetlight" },
+        };
 
         public static GameObject Prefab(string name)
         {
             GameObject p;
-            if (!prefabs.TryGetValue(name, out p))
-            {
-                p = Resources.Load<GameObject>(Folder + name);
-                prefabs[name] = p;
-            }
+            if (prefabs.TryGetValue(name, out p)) return p;
+            string slot;
+            if (!Slots.TryGetValue(name, out slot)) slot = name;
+            string path = CustomFolder + slot;
+            p = Resources.Load<GameObject>(path);
+            if (p == null) { path = Folder + name; p = Resources.Load<GameObject>(path); }
+            prefabs[name] = p;
+            paths[name] = p != null ? path : null;
             return p;
+        }
+
+        /// <summary>Resources path the model was loaded from (null if missing).</summary>
+        public static string PathOf(string name)
+        {
+            Prefab(name);
+            string path;
+            paths.TryGetValue(name, out path);
+            return path;
+        }
+
+        public static bool IsCustom(string name)
+        {
+            string path = PathOf(name);
+            return path != null && path.StartsWith(CustomFolder);
         }
 
         public static bool Has(string name) { return Prefab(name) != null; }
