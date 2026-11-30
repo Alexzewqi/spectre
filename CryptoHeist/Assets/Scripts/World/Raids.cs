@@ -197,9 +197,9 @@ namespace CryptoHeist
                     : "HEIST " + Clock(heistTimer) + " - stop the carriers, walk over dropped wallets to recover them";
             if (t == Team.Robbers)
                 return heist == HeistState.Ready
-                    ? "Hack the VAULT DOOR to start a heist  |  skim cops and ATMs  |  build a base and mine SPC"
-                    : "Vault restocking " + Clock(heistTimer) + "  |  skim cops and ATMs  |  build a base and mine SPC";
-            return "Tase + arrest robbers, skim their wallets, raid their bases  |  warrant " + Mathf.RoundToInt(warrant) + "%";
+                    ? "Rob STORES (pink on the map)  |  hack the VAULT DOOR for a heist  |  skim cops and ATMs  |  mine SPC"
+                    : "Rob STORES (pink on the map)  |  vault restocking " + Clock(heistTimer) + "  |  skim cops and ATMs";
+            return "Answer store alarms, tase + arrest robbers, skim their wallets  |  warrant " + Mathf.RoundToInt(warrant) + "%";
         }
 
         public static string Clock(float s)

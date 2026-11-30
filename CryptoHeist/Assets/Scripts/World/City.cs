@@ -30,6 +30,8 @@ namespace CryptoHeist
         public readonly List<Vector4> carSpots = new List<Vector4>(); // xyz + yaw
         public readonly List<Atm> atms = new List<Atm>();
         public readonly List<Vector3> dealers = new List<Vector3>();
+        public readonly List<Store> stores = new List<Store>();
+        int storeBudget, genericBlocks;
         public readonly List<MiningRig> rigs = new List<MiningRig>();
         public readonly List<Turret> turrets = new List<Turret>();
         public VaultDoor vaultDoor;
@@ -225,7 +227,22 @@ namespace CryptoHeist
             carSpots.Add(new Vector4(stationCenter.x - 6, 0.2f, stationCenter.z + 21.5f, 90));
             carSpots.Add(new Vector4(stationCenter.x + 6, 0.2f, stationCenter.z + 21.5f, 90));
 
+            BuildClouds();
             BuildMapTexture();
+        }
+
+        /// <summary>Low-poly clouds drifting high over the city.</summary>
+        void BuildClouds()
+        {
+            if (!Kit.Has("Cloud_1")) return;
+            for (int i = 0; i < 26; i++)
+            {
+                string cloud = "Cloud_" + (1 + rng.Next(3));
+                Vector3 p = new Vector3((float)(rng.NextDouble() * 2 - 1) * 300f, 95f + (float)rng.NextDouble() * 70f, (float)(rng.NextDouble() * 2 - 1) * 300f);
+                var t = Kit.Spawn(cloud, transform, p, rng.Next(360), Kit.Natural(cloud) * (9f + (float)rng.NextDouble() * 12f));
+                foreach (var r in t.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                t.gameObject.AddComponent<Drift>().velocity = new Vector3(1.6f + (float)rng.NextDouble() * 1.4f, 0, 0.5f);
+            }
         }
 
         void BuildLamps(int ox, int oz)
@@ -284,6 +301,7 @@ namespace CryptoHeist
 
         void BuildGenericBlock(int ox, int oz)
         {
+            storeBudget = genericBlocks++ % 2 == 0 ? 1 : 0;        // every other block gets a shop to rob
             int mode = rng.Next(5);
             if (mode == 0) Building(ox, oz, 14, 14, rng.Next(34, 60));
             else if (mode == 1)
@@ -325,6 +343,12 @@ namespace CryptoHeist
                     bool alongX = Mathf.Abs(dx) > Mathf.Abs(dz) || (Mathf.Abs(dx) == Mathf.Abs(dz) && rng.Next(2) == 0);
                     float yaw = alongX ? (dx > 0 ? 90f : 270f) : (dz > 0 ? 0f : 180f);
 
+                    if (storeBudget > 0 && Kit.Has(Store.Kits[stores.Count % 3]))
+                    {
+                        storeBudget--;
+                        PlaceStore(x0, z0, c, yaw);
+                        continue;
+                    }
                     string name = KitBuildings[rng.Next(KitBuildings.Length)];
                     if (!Kit.Has(name)) name = "Bld_1";
                     Vector3 size = Kit.Measure(name).size;
@@ -334,6 +358,24 @@ namespace CryptoHeist
                     var solid = Art.Empty("Solid", transform, c);
                     Art.Collider(solid, new Vector3(0, size.y * scale / 2f, 0), new Vector3(fx * scale, size.y * scale, fz * scale));
                 }
+        }
+
+        /// <summary>A walk-in shop on a 12 m plot. Its outer 2 m strip (walls, shelves) and the counter are blocked for navigation; the doorway and floor are open.</summary>
+        void PlaceStore(int x0, int z0, Vector3 c, float yaw)
+        {
+            float rad = yaw * Mathf.Deg2Rad;
+            Vector2 f = new Vector2(Mathf.Round(Mathf.Sin(rad)), Mathf.Round(Mathf.Cos(rad))), r = new Vector2(f.y, -f.x);
+            for (int i = 0; i < 6; i++)
+                for (int j = 0; j < 6; j++)
+                {
+                    Vector2 l = new Vector2(i - 2.5f, j - 2.5f);
+                    float sx = Vector2.Dot(l, r), sz = Vector2.Dot(l, f);
+                    bool ring = Mathf.Max(Mathf.Abs(sx), Mathf.Abs(sz)) > 2f;
+                    bool door = sz > 2f && Mathf.Abs(sx) < 1f;
+                    bool counter = Mathf.Abs(sz + 1.5f) < 0.1f && Mathf.Abs(sx) < 1f;
+                    blocked[x0 + i, z0 + j] = (ring && !door) || counter;
+                }
+            stores.Add(Store.Create(transform, c, yaw, stores.Count % 3));
         }
 
         void Building(int cx, int cz, int w, int d, float h)
@@ -370,6 +412,13 @@ namespace CryptoHeist
                 if (blocked[x, z]) continue;
                 blocked[x, z] = true;
                 Vector3 p = CellCenter(x, z);
+                if (Kit.Has("Tree_1"))
+                {
+                    string tree = "Tree_" + (1 + rng.Next(3));
+                    Kit.Spawn(tree, transform, p + Vector3.up * 0.1f, rng.Next(360), Kit.Natural(tree) * (0.85f + (float)rng.NextDouble() * 0.45f));
+                    Art.Collider(Art.Empty("Trunk", transform, p), new Vector3(0, 1.2f, 0), new Vector3(0.5f, 2.4f, 0.5f));
+                    continue;
+                }
                 Art.Cyl(transform, p + Vector3.up * 1.6f, new Vector3(0.45f, 1.6f, 0.45f), trunk, true);
                 float s = 3f + (float)rng.NextDouble() * 1.5f;
                 Art.Ball(transform, p + Vector3.up * 4.2f, new Vector3(s, s, s), leaf);

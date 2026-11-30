@@ -6,11 +6,14 @@ base, raid everyone else's, and finish the match with the most SPC.
 
 The city is laid out by code at runtime from real assets:
 
-- **Buildings and props** (eight building types, street lights, traffic lights, benches, bins,
-  hydrants, ATM, mining rig, GPU, turret) are modelled in Blender for this game, with tileable
-  brick, plaster, concrete, asphalt, paving, wood, metal and grass textures and normal maps.
-  The Blender script and texture generator are in `ArtSource/`.
-- **Characters, guns and cars** are low-poly models by Quaternius (CC0, public domain).
+- **Everything except the cars** is modelled in Blender for this game (`ArtSource/`): eight
+  building types dressed with shop signs, awnings, fire escapes, billboards and graffiti; three
+  kinds of store; the stylized cop and robber; eleven weapons; trees, clouds, street furniture,
+  ATM, mining rig, GPU and turret. Surfaces use generated brick, plaster, concrete, asphalt,
+  paving, wood, metal and grass textures.
+- **Cars** are low-poly models by Quaternius (CC0), re-exported with smooth shading.
+- **Characters** are built from separate body parts and animated by code (`CharacterModel.cs`),
+  so there is no animation import to go wrong.
 
 Sound effects and the UI are generated. There are no prefabs or scenes to set up.
 
@@ -82,6 +85,9 @@ locally and send everything else as commands, so there is no cheat protection: p
   Four rarity tiers. Buy them in the shop with **B** or at the orange Arms Dealer kiosks.
 - **Crypto economy** - personal wallets, a live SPC/USD price with news shocks, a shop priced in USD
   but paid in SPC, and a SHA-256 hash-linked ledger of every payment and theft (press L).
+- **Stores to rob** - Mini-Marts, pawn shops and jewelry stores you walk into. Hold E at the
+  register for a payout; the alarm rings, you gain wanted stars and the cops get the location.
+  Cops can secure a store while its alarm is going. Bots do both.
 - **Vault heist raid (robbers)** - hack the bank's vault door, grab cold wallets and run them to the
   hideout while alarms, turrets and cops close in.
 - **Hideout raid (cops)** - robber crimes build a warrant; at 100% the cops storm the hideout,
@@ -107,10 +113,10 @@ Assets/Editor           First-run scene setup
 ## Known limits
 
 - The art has been checked in Blender renders, not inside Unity. Expect to fix import details on
-  first open: if surfaces look oddly lit, run **Crypto Heist > Fix Texture Import Settings**.
-- Characters are still low-poly, and their animation, arm aiming and gun placement
-  (`RigDriver.cs`) are written without having been seen in the editor.
+  first open: if surfaces look oddly lit or graffiti shows a solid box, run
+  **Crypto Heist > Fix Texture Import Settings**.
 - The vault, police station and hideout are textured but still simple walled boxes.
+- Characters hold their poses stiffly; the weapon-holding animation is basic.
 - Networking is direct-connect TCP with no matchmaking, relay, lag compensation or anti-cheat.
 - Bots do not build bases, drive cars or path around player-built walls (they shoot through them
   when stuck).

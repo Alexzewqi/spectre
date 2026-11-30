@@ -318,7 +318,8 @@ namespace CryptoHeist
                         return;
                     }
                 }
-                if (roll < 0.65f && TaskAtm(4f)) return;
+                if (roll < 0.4f && TaskStore()) return;
+                if (roll < 0.7f && TaskAtm(4f)) return;
                 if (roll < 0.8f && TaskCrate()) return;
                 SetTask(C.RandomRoadPoint(), 3f, 1f, null, null, 35f);
             }
@@ -351,6 +352,15 @@ namespace CryptoHeist
                 if (dropped != null)
                 {
                     SetTask(dropped.transform.position, 0.8f, 0f, () => dropped.state == Loot.S.Dropped, null, 30f);
+                    return;
+                }
+                Store ringing = null;
+                foreach (var st in C.stores)
+                    if (st.Alarm && (ringing == null || (st.transform.position - pos).sqrMagnitude < (ringing.transform.position - pos).sqrMagnitude)) ringing = st;
+                if (ringing != null && !R.Alarm && a.index % 2 == 0)
+                {
+                    // Respond to a shop alarm: go in and secure it.
+                    SetTask(ringing.StandPos, 1.6f, 2.5f, () => ringing.Alarm, () => ringing.Secure(a), 45f);
                     return;
                 }
                 if (R.Alarm)
@@ -390,6 +400,21 @@ namespace CryptoHeist
             }
             if (best == null) return false;
             SetTask(best.StandPos, 2f, channel, () => best.Ready, () => best.OnHacked(a), 70f);
+            return true;
+        }
+
+        bool TaskStore()
+        {
+            Store best = null;
+            float bd = float.MaxValue;
+            foreach (var st in City.I.stores)
+            {
+                if (!st.Ready) continue;
+                float d = (st.transform.position - transform.position).sqrMagnitude + UnityEngine.Random.Range(0f, 1600f);
+                if (d < bd) { bd = d; best = st; }
+            }
+            if (best == null) return false;
+            SetTask(best.StandPos, 1.6f, best.HoldTime, () => best.Ready, () => best.Rob(a), 80f);
             return true;
         }
 

@@ -46,6 +46,7 @@ namespace CryptoHeist
             if (variant < 0) variant = -variant;
             m.rig = RigDriver.TryCreate(root, team, variant);
             if (m.rig != null) return m;
+            if (Kit.Has("Char_Torso_Cop") && Kit.Has("Char_Forearm")) { m.BuildFromParts(root, team, variant); return m; }
             bool cop = team == Team.Cops;
             float b = 0.95f + (variant % 3) * 0.05f;          // build: slim, average, broad
             float T = -HipY;                                   // torso parts are placed relative to the hip pivot
@@ -153,6 +154,80 @@ namespace CryptoHeist
             Meshes.RBox(m.bag.transform, new Vector3(0.13f, 0.06f, 0.16f), Quaternion.Euler(-20, 0, 0), new Vector3(0.04f, 0.34f, 0.015f), black, 0.005f);
             m.bag.SetActive(false);
             return m;
+        }
+
+        static readonly Color[] RobberTop = { new Color(0.22f, 0.23f, 0.27f), new Color(0.22f, 0.42f, 0.3f), new Color(0.55f, 0.2f, 0.22f), new Color(0.25f, 0.3f, 0.6f), new Color(0.6f, 0.42f, 0.16f) };
+
+        /// <summary>
+        /// The stylized character: body parts modelled in Blender, hung on the same joints the
+        /// procedural animation drives. Outfit colours are swapped in by material name.
+        /// </summary>
+        void BuildFromParts(Transform root, Team team, int variant)
+        {
+            bool cop = team == Team.Cops;
+            Color skinC = Skin[variant % Skin.Length];
+            var colours = new System.Collections.Generic.Dictionary<string, Material>
+            {
+                { "char_skin", Mats.Flat(skinC) }, { "char_hair", Mats.Flat(Hair[variant % Hair.Length]) }, { "char_dark", Mats.Flat(new Color(0.07f, 0.07f, 0.09f), 0.4f) },
+                { "char_white", Mats.Flat(new Color(0.93f, 0.95f, 0.98f)) }, { "char_lens", Mats.Flat(new Color(0.04f, 0.05f, 0.07f), 0.9f, 0.2f) },
+            };
+            if (cop)
+            {
+                colours["char_top"] = Mats.Flat(new Color(0.17f, 0.32f, 0.72f));
+                colours["char_pants"] = Mats.Flat(new Color(0.1f, 0.13f, 0.3f));
+                colours["char_vest"] = Mats.Flat(new Color(0.09f, 0.1f, 0.14f), 0.35f);
+                colours["char_glove"] = Mats.Flat(skinC);
+                colours["char_boot"] = Mats.Flat(new Color(0.07f, 0.07f, 0.08f), 0.5f);
+                colours["char_accent"] = Mats.Flat(World.CoinColor);
+            }
+            else
+            {
+                colours["char_top"] = Mats.Flat(RobberTop[variant % RobberTop.Length]);
+                colours["char_pants"] = Mats.Flat(variant % 2 == 0 ? new Color(0.17f, 0.17f, 0.21f) : new Color(0.2f, 0.26f, 0.4f));
+                colours["char_glove"] = Mats.Flat(new Color(0.08f, 0.08f, 0.09f));
+                colours["char_boot"] = Mats.Flat(new Color(0.92f, 0.92f, 0.94f));
+                colours["char_accent"] = Mats.Flat(Accent[variant % Accent.Length]);
+            }
+            System.Func<string, Transform, Vector3, bool, Transform> part = (name, parent, pos, mirror) =>
+            {
+                var holder = Kit.SpawnNatural(name, parent, pos, 0, true);
+                if (mirror) holder.localScale = new Vector3(-holder.localScale.x, holder.localScale.y, holder.localScale.z);
+                Kit.Recolor(holder, colours);
+                return holder;
+            };
+
+            body = Art.Empty("Body", root, Vector3.zero);
+            torso = Art.Empty("Torso", body, new Vector3(0, HipY, 0));
+            part("Char_Pelvis", body, new Vector3(0, HipY, 0), false);
+            chest = Art.Empty("Chest", torso, Vector3.zero);           // scaled a little by the breathing animation
+            part(cop ? "Char_Torso_Cop" : "Char_Torso_Robber", chest, Vector3.zero, false);
+            head = Art.Empty("Head", torso, new Vector3(0, 0.64f, 0));
+            part(cop ? "Char_Head_Cop" : "Char_Head_Robber", head, Vector3.zero, false);
+
+            const float shX = 0.275f;
+            shoulderL = Art.Empty("ShoulderL", torso, new Vector3(-shX, 0.52f, 0));
+            shoulderR = Art.Empty("ShoulderR", torso, new Vector3(shX, 0.52f, 0));
+            part("Char_UpperArm", shoulderL, Vector3.zero, false);
+            part("Char_UpperArm", shoulderR, Vector3.zero, false);
+            elbowL = Art.Empty("Elbow", shoulderL, new Vector3(0, -0.27f, 0));
+            elbowR = Art.Empty("Elbow", shoulderR, new Vector3(0, -0.27f, 0));
+            part("Char_Forearm", elbowL, Vector3.zero, true);
+            part("Char_Forearm", elbowR, Vector3.zero, false);
+            mount = Art.Empty("Mount", elbowR, new Vector3(0, -0.32f, 0.04f));
+            mount.localRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+
+            thighL = Art.Empty("HipL", body, new Vector3(-0.1f, HipY - 0.02f, 0));
+            thighR = Art.Empty("HipR", body, new Vector3(0.1f, HipY - 0.02f, 0));
+            part("Char_Thigh", thighL, Vector3.zero, false);
+            part("Char_Thigh", thighR, Vector3.zero, false);
+            kneeL = Art.Empty("Knee", thighL, new Vector3(0, -0.4f, 0));
+            kneeR = Art.Empty("Knee", thighR, new Vector3(0, -0.4f, 0));
+            part("Char_Shin", kneeL, Vector3.zero, false);
+            part("Char_Shin", kneeR, Vector3.zero, false);
+
+            bag = Art.Empty("Bag", torso, new Vector3(0, 0.32f, -0.27f)).gameObject;
+            if (Kit.Has("Char_Bag")) Kit.SpawnNatural("Char_Bag", bag.transform, Vector3.zero, 0, true);
+            bag.SetActive(false);
         }
 
         /// <summary>Upper arm + elbow pivot + forearm + hand. Returns the elbow pivot.</summary>

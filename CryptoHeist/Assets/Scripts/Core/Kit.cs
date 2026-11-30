@@ -89,6 +89,45 @@ namespace CryptoHeist
             return have > 1e-5f ? size / have : 1f;
         }
 
+        /// <summary>Scale that brings the imported model to the size it was authored at (see KitSizes).</summary>
+        public static float Natural(string name)
+        {
+            float[] b;
+            if (IsCustom(name) || !KitSizes.Bounds.TryGetValue(name, out b)) return 1f;
+            Vector3 want = new Vector3(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+            int axis = want.x >= want.y && want.x >= want.z ? 0 : (want.y >= want.z ? 1 : 2);
+            return ScaleToFit(name, axis, want[axis]);
+        }
+
+        /// <summary>Authored bounds value (0-2 min xyz, 3-5 max xyz) or fallback when unknown.</summary>
+        public static float Authored(string name, int index, float fallback)
+        {
+            float[] b;
+            return KitSizes.Bounds.TryGetValue(name, out b) ? b[index] : fallback;
+        }
+
+        /// <summary>Spawn at authored size. keepOrigin keeps the model's own pivot (joints, grips); otherwise it stands on its bottom centre.</summary>
+        public static Transform SpawnNatural(string name, Transform parent, Vector3 localPos, float yaw, bool keepOrigin)
+        {
+            return Spawn(name, parent, localPos, yaw, Natural(name), false, keepOrigin);
+        }
+
+        /// <summary>Replace materials by name on a spawned model (team colours, rarity accents).</summary>
+        public static void Recolor(Transform holder, Dictionary<string, Material> map)
+        {
+            foreach (var r in holder.GetComponentsInChildren<Renderer>())
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material m;
+                    if (mats[i] != null && map.TryGetValue(mats[i].name.Replace(" (Instance)", ""), out m)) { mats[i] = m; changed = true; }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
         /// <summary>
         /// Instantiate a model under parent. The returned holder sits at localPos with its
         /// origin at the model's bottom centre (or its full centre when centerY is set).

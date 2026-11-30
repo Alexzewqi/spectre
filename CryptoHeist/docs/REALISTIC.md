@@ -1,4 +1,4 @@
-# Making Crypto Heist look realistic
+# Taking the graphics further
 
 The game ships with free low-poly models so it runs out of the box. A realistic look needs three
 things that have to be done in the Unity editor with assets you choose. The game is set up so each

@@ -193,7 +193,7 @@ namespace CryptoHeist
             {
                 "WASD move   Shift sprint   Space jump   LMB fire   RMB zoom   R reload   1-9 / wheel weapons   H medkit",
                 "Q  HACKING DEVICE - get within 10 m of an enemy and HOLD LMB to skim 25% of their wallet. Also drains rigs, ATMs, door locks, turrets",
-                "G  BUILD - walls, metal walls, locked doors, roofs, ramps, MINING RIGS and AUTO-TURRETS (wheel or R to switch, LMB to place)",
+                "E  ROB STORES - walk into a Mini-Mart, Pawn shop or Jewelry store and hold E at the register      G  BUILD walls, doors, rigs, turrets",
                 "B  SHOP - guns, C4, rockets, GPUs, rig and turret kits, hacking upgrades (USD prices, paid in SPC)      E interact / drive / arrest",
                 "L  blockchain explorer      Tab  scoreboard      Esc  pause",
                 "Buy a rig kit and GPUs, wall them in, and collect what they mine. Raid enemy bases with C4, rockets or a hacked door lock.",
@@ -311,6 +311,9 @@ namespace CryptoHeist
             foreach (var l in Raids.I.loot)
                 if (l.state == Loot.S.Dropped || l.state == Loot.S.Carried) Dot(r, l.transform.position, 6, World.CoinColor);
             foreach (var d2 in city.dealers) Dot(r, d2, 6, new Color(1f, 0.45f, 0.2f));
+            foreach (var st in city.stores)
+                if (st.Alarm) { if (Mathf.Repeat(Time.time * 2f, 1f) < 0.5f) Dot(r, st.transform.position, 12, Color.red); }
+                else Dot(r, st.transform.position, 7, st.Ready ? new Color(1f, 0.4f, 0.9f) : new Color(0.4f, 0.25f, 0.4f));
             foreach (var rig in World.Rigs) if (rig.team == p.team) Dot(r, rig.transform.position, 6, Color.green);
             foreach (var v in World.Vehicles) Dot(r, v.transform.position, 4, new Color(0.7f, 0.7f, 0.7f));
             foreach (var d in World.Drops) Dot(r, d.transform.position, 4, World.CoinColor);
@@ -333,7 +336,7 @@ namespace CryptoHeist
             for (int i = 1; i <= 4; i++) Dot(r, pos + fwd * i * 5f, 3, Color.white);
             Dot(r, pos, 9, Color.white);
 
-            Text(new Rect(r.x, r.yMax + 6, r.width, 22), "gold VAULT  blue STATION  red HIDEOUT  orange DEALER  green YOUR RIGS", 15, Color.gray, TextAnchor.UpperCenter);
+            Text(new Rect(r.x, r.yMax + 6, r.width, 22), "gold VAULT  blue STATION  red HIDEOUT  pink STORE  orange DEALER", 15, Color.gray, TextAnchor.UpperCenter);
         }
 
         void DrawFeed()
@@ -545,6 +548,11 @@ namespace CryptoHeist
             Tag(cam, s, city.stationCenter + Vector3.up * 9f, "POLICE STATION", World.CopColor, 18, 600f);
             Tag(cam, s, city.hideoutCenter + Vector3.up * 9f, "HIDEOUT", World.RobberColor, 18, 600f);
             if (Raids.I.crate != null) Tag(cam, s, Raids.I.crate.transform.position + Vector3.up * 3f, "SUPPLY DROP", new Color(0.4f, 0.75f, 1f), 18, 600f);
+            foreach (var st in city.stores)
+            {
+                if (st.Alarm) Tag(cam, s, st.transform.position + Vector3.up * 6.5f, "ROBBERY - " + st.Label, Color.red, 18, 400f);
+                else if (p.team == Team.Robbers && st.Ready) Tag(cam, s, st.transform.position + Vector3.up * 6.5f, "ROB: " + st.Label, new Color(1f, 0.5f, 0.95f), 16, 90f);
+            }
             foreach (var dp in city.dealers) Tag(cam, s, dp + Vector3.up * 3.2f, "ARMS DEALER", new Color(1f, 0.45f, 0.2f), 16, 90f);
             foreach (var l in Raids.I.loot)
                 if (l.state == Loot.S.Dropped) Tag(cam, s, l.transform.position + Vector3.up, "COLD WALLET", World.CoinColor, 16, 120f);

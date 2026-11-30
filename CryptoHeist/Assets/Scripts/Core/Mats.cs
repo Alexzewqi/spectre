@@ -48,11 +48,34 @@ namespace CryptoHeist
             { "wall_stone", new Def("concrete", 0.95f, 0.91f, 0.82f, 0.75f, 0, 0, 3f) }, { "wall_metal_sheet", new Def("metal", 0.8f, 0.82f, 0.85f, 0.5f, 0.55f, 0, 2f) },
             { "wall_wood", new Def("wood", 1f, 0.92f, 0.82f, 0.7f, 0, 0, 2f) }, { "wall_steel", new Def("metal", 0.55f, 0.58f, 0.64f, 0.4f, 0.8f, 0, 2f) },
             { "crate_wood", new Def("wood", 0.85f, 0.75f, 0.6f, 0.75f, 0, 0, 2f) },
+            // characters (defaults; the game recolours these per team and variant)
+            { "char_top", new Def(null, 0.2f, 0.35f, 0.75f, 0.75f) }, { "char_pants", new Def(null, 0.12f, 0.14f, 0.3f, 0.8f) }, { "char_skin", new Def(null, 0.93f, 0.72f, 0.56f, 0.7f) },
+            { "char_glove", new Def(null, 0.93f, 0.72f, 0.56f, 0.7f) }, { "char_dark", new Def(null, 0.08f, 0.08f, 0.1f, 0.6f) }, { "char_accent", new Def(null, 1f, 0.3f, 0.25f, 0.6f) },
+            { "char_boot", new Def(null, 0.1f, 0.1f, 0.12f, 0.55f) }, { "char_vest", new Def(null, 0.1f, 0.12f, 0.17f, 0.6f) }, { "char_white", new Def(null, 0.92f, 0.94f, 0.97f, 0.6f) },
+            { "char_hair", new Def(null, 0.25f, 0.16f, 0.1f, 0.8f) }, { "char_lens", new Def(null, 0.05f, 0.06f, 0.08f, 0.1f, 0.2f) },
+            // weapons
+            { "gun_metal", new Def(null, 0.13f, 0.14f, 0.16f, 0.35f, 0.8f) }, { "gun_body", new Def(null, 0.36f, 0.4f, 0.36f, 0.5f, 0.3f) }, { "gun_grip", new Def(null, 0.07f, 0.07f, 0.08f, 0.75f) },
+            { "gun_wood", new Def(null, 0.55f, 0.34f, 0.18f, 0.6f) }, { "gun_accent", new Def(null, 0.75f, 0.76f, 0.8f, 0.4f, 0.4f) }, { "gun_tan", new Def(null, 0.72f, 0.62f, 0.45f, 0.55f, 0.2f) },
+            // stores, sky, nature
+            { "store_floor", new Def("concrete", 0.86f, 0.84f, 0.8f, 0.55f, 0, 0, 3f) }, { "sign_green", new Def(null, 0.1f, 0.62f, 0.3f, 0.5f, 0, 0.6f) }, { "sign_purple", new Def(null, 0.45f, 0.2f, 0.7f, 0.5f, 0, 0.6f) },
+            { "sign_red", new Def(null, 0.78f, 0.14f, 0.12f, 0.5f, 0, 0.6f) }, { "sign_white", new Def(null, 0.97f, 0.97f, 0.95f, 0.5f, 0, 0.8f) }, { "shelf", new Def(null, 0.82f, 0.8f, 0.76f, 0.6f, 0.1f) },
+            { "goods_a", new Def(null, 0.9f, 0.3f, 0.2f, 0.6f) }, { "goods_b", new Def(null, 0.2f, 0.55f, 0.85f, 0.6f) }, { "goods_c", new Def(null, 0.95f, 0.8f, 0.2f, 0.6f) },
+            { "cloud", new Def(null, 1f, 1f, 1f, 0.95f, 0, 0.25f) }, { "bark", new Def(null, 0.42f, 0.28f, 0.17f, 0.9f) }, { "leaf_a", new Def(null, 0.3f, 0.62f, 0.24f, 0.85f) },
+            { "leaf_b", new Def(null, 0.2f, 0.5f, 0.22f, 0.85f) }, { "leaf_c", new Def(null, 0.45f, 0.7f, 0.26f, 0.85f) },
         };
+
+        /// <summary>Unlit artwork drawn with the decal shader: graffiti, shop signs, billboards.</summary>
+        static readonly HashSet<string> art = new HashSet<string>
+        {
+            "graffiti_1", "graffiti_2", "graffiti_3", "graffiti_4", "graffiti_5", "graffiti_6",
+            "sign_pizza", "sign_coffee", "sign_market", "sign_laundry", "sign_bar", "sign_tattoo", "sign_gym", "sign_phones", "sign_barber", "sign_books",
+            "sign_mart", "sign_jewel", "sign_pawn", "billboard_1", "billboard_2", "billboard_3",
+        };
+        static Shader decalShader;
 
         static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
 
-        public static bool Has(string name) { return defs.ContainsKey(name); }
+        public static bool Has(string name) { return defs.ContainsKey(name) || art.Contains(name); }
 
         /// <summary>Metres one repeat of the material's texture covers (1 for untextured materials).</summary>
         public static float Tile(string name)
@@ -80,6 +103,16 @@ namespace CryptoHeist
         {
             Material m;
             if (cache.TryGetValue(name, out m) && m != null) return m;
+            if (art.Contains(name))
+            {
+                if (decalShader == null) decalShader = Resources.Load<Shader>("Shaders/CHDecal");
+                m = decalShader != null ? new Material(decalShader) : Art.NewLit();
+                m.name = name;
+                var picture = Resources.Load<Texture2D>("Tex/" + name);
+                if (picture != null) m.mainTexture = picture;
+                cache[name] = m;
+                return m;
+            }
             Def d;
             if (!defs.TryGetValue(name, out d)) d = new Def(null, 0.6f, 0.6f, 0.6f, 0.7f);
             m = Art.NewLit();
@@ -99,6 +132,20 @@ namespace CryptoHeist
             }
             if (d.emit > 0) Glow(m, d.tint * d.emit);
             cache[name] = m;
+            return m;
+        }
+
+        /// <summary>A plain coloured surface (characters, rarity accents), cached by colour.</summary>
+        public static Material Flat(Color c, float smooth = 0.3f, float metal = 0f)
+        {
+            Color32 k = c;
+            string key = "flat|" + k.r + "," + k.g + "," + k.b + "|" + smooth + "|" + metal;
+            Material m;
+            if (cache.TryGetValue(key, out m) && m != null) return m;
+            m = Art.NewLit();
+            m.color = c;
+            Surface(m, smooth, metal);
+            cache[key] = m;
             return m;
         }
 
@@ -126,7 +173,7 @@ namespace CryptoHeist
                 {
                     if (mats[i] == null) continue;
                     string n = mats[i].name.Replace(" (Instance)", "");
-                    if (defs.ContainsKey(n)) { mats[i] = Get(n); changed = true; }
+                    if (Has(n)) { mats[i] = Get(n); changed = true; }
                     else if (car)
                     {
                         string key = "car|" + n + "|" + mats[i].color;

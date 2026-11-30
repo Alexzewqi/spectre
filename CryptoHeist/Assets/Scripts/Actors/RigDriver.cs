@@ -48,8 +48,7 @@ namespace CryptoHeist
             string own = team == Team.Cops ? "Cop" : "Robber";
             string name = own + "_" + (variant % 4 + 1);
             if (!Kit.Has(name)) name = own;
-            if (!Kit.Has(name)) name = Roster[variant % Roster.Length];
-            if (!Kit.Has(name)) return null;
+            if (!Kit.Has(name)) return null;           // no custom character: the built-in stylized one is used
             var rig = modelRoot.gameObject.AddComponent<RigDriver>();
             try
             {

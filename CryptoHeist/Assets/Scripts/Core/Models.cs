@@ -36,6 +36,8 @@ namespace CryptoHeist
         /// <summary>Local Z of the barrel tip for a weapon built by <see cref="Gun"/> (the grip is at the origin).</summary>
         public static float MuzzleZ(WeaponDef def)
         {
+            string kit = KitGun(def.model);
+            if (kit != null && Kit.Has(kit)) return Kit.Authored(kit, 5, def.modelLength * 0.7f);      // furthest point forward of the grip
             switch (def.model)
             {
                 case "rocket": return def.modelLength * 0.65f;
@@ -55,13 +57,17 @@ namespace CryptoHeist
         {
             switch (model)
             {
-                case "pistol": return "Gun_Pistol";
-                case "revolver": return "Gun_Revolver";
-                case "smg": return "Gun_P90";
-                case "shotgun": return "Gun_Shotgun";
-                case "rifle":
-                case "lmg": return "Gun_Rifle";
-                case "sniper": return "Gun_SniperRifle";
+                case "pistol": return "Wpn_Pistol";
+                case "revolver": return "Wpn_Revolver";
+                case "smg": return "Wpn_SMG";
+                case "shotgun": return "Wpn_Shotgun";
+                case "rifle": return "Wpn_Rifle";
+                case "lmg": return "Wpn_LMG";
+                case "sniper": return "Wpn_Sniper";
+                case "rocket": return "Wpn_Rocket";
+                case "taser": return "Wpn_Taser";
+                case "hack": return "Wpn_Hack";
+                case "c4": return "Wpn_C4";
             }
             return null;
         }
@@ -71,11 +77,13 @@ namespace CryptoHeist
             string kit = KitGun(def.model);
             if (kit != null && Kit.Has(kit))
             {
-                // Imported gun: authored barrel-forward and centred, so sit it ahead of the grip.
-                float len = def.modelLength;
-                Kit.Spawn(kit, parent, new Vector3(0, 0.03f, len * 0.24f), 0, Kit.ScaleToFit(kit, 2, len), true);
+                // Blender-made weapon: grip at the origin, barrel along +Z. The accent takes the rarity colour.
+                var holder = Kit.SpawnNatural(kit, parent, Vector3.zero, 0, true);
                 if (rarity > 0)
-                    Art.Box(parent, new Vector3(0, 0.075f, len * 0.2f), new Vector3(0.012f, 0.012f, len * 0.3f), Art.Unlit(Weapons.RarityColors[Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1)]), false);
+                {
+                    Color c = Weapons.RarityColors[Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1)];
+                    Kit.Recolor(holder, new System.Collections.Generic.Dictionary<string, Material> { { "gun_accent", Mats.Flat(c, 0.6f, 0.3f) } });
+                }
                 return;
             }
             rarity = Mathf.Clamp(rarity, 0, Weapons.RarityColors.Length - 1);

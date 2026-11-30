@@ -36,7 +36,9 @@ namespace CryptoHeist.EditorTools
                 if (imp == null) continue;
                 bool normal = Path.GetFileNameWithoutExtension(path).EndsWith("_n");
                 var want = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-                if (imp.textureType == want && imp.anisoLevel >= 4 && imp.wrapMode == TextureWrapMode.Repeat) continue;
+                bool cutout = path.EndsWith(".png");
+                if (imp.textureType == want && imp.anisoLevel >= 4 && imp.wrapMode == TextureWrapMode.Repeat && imp.alphaIsTransparency == cutout) continue;
+                imp.alphaIsTransparency = cutout;        // graffiti is drawn with its alpha
                 imp.textureType = want;
                 imp.wrapMode = TextureWrapMode.Repeat;
                 imp.anisoLevel = 8;

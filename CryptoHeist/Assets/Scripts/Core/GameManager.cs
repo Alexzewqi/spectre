@@ -106,8 +106,11 @@ namespace CryptoHeist
                 if (skyShader != null)
                 {
                     var sky = new Material(skyShader);
-                    if (sky.HasProperty("_AtmosphereThickness")) sky.SetFloat("_AtmosphereThickness", 1.1f);
-                    if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", 1.25f);
+                    // Clear, saturated blue: reads well behind low-poly clouds.
+                    if (sky.HasProperty("_AtmosphereThickness")) sky.SetFloat("_AtmosphereThickness", 0.85f);
+                    if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", 1.4f);
+                    if (sky.HasProperty("_SkyTint")) sky.SetColor("_SkyTint", new Color(0.36f, 0.55f, 0.95f));
+                    if (sky.HasProperty("_SunSize")) sky.SetFloat("_SunSize", 0.06f);
                     if (sky.HasProperty("_GroundColor")) sky.SetColor("_GroundColor", new Color(0.36f, 0.38f, 0.42f));
                     RenderSettings.skybox = sky;
                     RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;
@@ -123,8 +126,8 @@ namespace CryptoHeist
                 }
                 RenderSettings.fog = true;
                 RenderSettings.fogMode = FogMode.ExponentialSquared;
-                RenderSettings.fogDensity = 0.0032f;
-                RenderSettings.fogColor = new Color(0.62f, 0.7f, 0.8f);
+                RenderSettings.fogDensity = 0.0024f;
+                RenderSettings.fogColor = new Color(0.66f, 0.78f, 0.95f);
             }
             QualitySettings.shadowDistance = 150f;
             QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
