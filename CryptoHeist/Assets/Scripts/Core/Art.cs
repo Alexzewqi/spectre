@@ -38,6 +38,62 @@ namespace CryptoHeist
             return k.r | (k.g << 8) | (k.b << 16) | (k.a << 24);
         }
 
+        /// <summary>A fresh lit material for the active render pipeline.</summary>
+        public static Material NewLit()
+        {
+            Init();
+            return new Material(litBase);
+        }
+
+        static readonly Dictionary<string, Mesh> boxMeshes = new Dictionary<string, Mesh>();
+
+        /// <summary>
+        /// A box whose texture coordinates are in metres, so a library material (see Mats) tiles at
+        /// real-world scale on every face whatever the box's size.
+        /// </summary>
+        public static GameObject BoxUV(Transform parent, Vector3 localPos, Vector3 size, string material, bool collider = true)
+        {
+            float tile = Mats.Tile(material);
+            string key = size.x.ToString("0.###") + "x" + size.y.ToString("0.###") + "x" + size.z.ToString("0.###") + "@" + tile;
+            Mesh mesh;
+            if (!boxMeshes.TryGetValue(key, out mesh) || mesh == null)
+            {
+                Vector3 h = size * 0.5f;
+                var v = new Vector3[24]; var n = new Vector3[24]; var uv = new Vector2[24]; var t = new int[36];
+                // each face: normal, right axis, up axis
+                Vector3[] N = { Vector3.forward, Vector3.back, Vector3.right, Vector3.left, Vector3.up, Vector3.down };
+                Vector3[] R = { Vector3.left, Vector3.right, Vector3.forward, Vector3.back, Vector3.right, Vector3.right };
+                Vector3[] U = { Vector3.up, Vector3.up, Vector3.up, Vector3.up, Vector3.forward, Vector3.back };
+                for (int f = 0; f < 6; f++)
+                {
+                    float hr = Mathf.Abs(Vector3.Dot(R[f], h)), hu = Mathf.Abs(Vector3.Dot(U[f], h));
+                    Vector3 c = Vector3.Scale(N[f], h);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float a = (k == 0 || k == 3) ? -1f : 1f, b = k < 2 ? -1f : 1f;
+                        v[f * 4 + k] = c + R[f] * (a * hr) + U[f] * (b * hu);
+                        n[f * 4 + k] = N[f];
+                        uv[f * 4 + k] = new Vector2((a + 1f) * hr / tile, (b + 1f) * hu / tile);
+                    }
+                    int o = f * 4, i = f * 6;
+                    t[i] = o; t[i + 1] = o + 2; t[i + 2] = o + 1; t[i + 3] = o; t[i + 4] = o + 3; t[i + 5] = o + 2;
+                }
+                mesh = new Mesh();
+                mesh.name = "Box " + key;
+                mesh.vertices = v; mesh.normals = n; mesh.uv = uv; mesh.triangles = t;
+                mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
+                boxMeshes[key] = mesh;
+            }
+            var g = new GameObject("Box");
+            g.transform.SetParent(parent, false);
+            g.transform.localPosition = localPos;
+            g.AddComponent<MeshFilter>().sharedMesh = mesh;
+            g.AddComponent<MeshRenderer>().sharedMaterial = Mats.Get(material);
+            if (collider) g.AddComponent<BoxCollider>().size = size;
+            return g;
+        }
+
         public static Material Lit(Color c)
         {
             Init();

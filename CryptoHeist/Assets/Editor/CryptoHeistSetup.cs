@@ -19,8 +19,30 @@ namespace CryptoHeist.EditorTools
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+                FixTextures();
                 if (!File.Exists(ScenePath)) CreateScene();
             };
+        }
+
+        /// <summary>Normal maps must be imported as normal maps or surfaces shade wrongly.</summary>
+        [MenuItem("Crypto Heist/Fix Texture Import Settings")]
+        public static void FixTextures()
+        {
+            if (!Directory.Exists("Assets/Resources/Tex")) return;
+            foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Resources/Tex" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (imp == null) continue;
+                bool normal = Path.GetFileNameWithoutExtension(path).EndsWith("_n");
+                var want = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                if (imp.textureType == want && imp.anisoLevel >= 4 && imp.wrapMode == TextureWrapMode.Repeat) continue;
+                imp.textureType = want;
+                imp.wrapMode = TextureWrapMode.Repeat;
+                imp.anisoLevel = 8;
+                imp.mipmapEnabled = true;
+                imp.SaveAndReimport();
+            }
         }
 
         [MenuItem("Crypto Heist/Create + Open Game Scene")]

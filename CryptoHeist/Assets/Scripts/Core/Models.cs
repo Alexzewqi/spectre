@@ -299,6 +299,15 @@ namespace CryptoHeist
         /// <summary>Street ATM about 1 x 2.2 x 0.8, screen facing +Z.</summary>
         public static void Atm(Transform t, out Renderer screen)
         {
+            if (Kit.Has("Prop_ATM"))
+            {
+                Kit.Spawn("Prop_ATM", t, Vector3.zero, 0, Kit.ScaleToFit("Prop_ATM", 1, 2.06f));
+                // The game recolours this pane to show ready / cooling down.
+                var pane = Art.Box(t, new Vector3(0, 1.34f, 0.402f), new Vector3(0.54f, 0.38f, 0.01f), Art.Unlit(World.HackColor), false);
+                pane.transform.localRotation = Quaternion.Euler(-12f, 0, 0);
+                screen = pane.GetComponent<Renderer>();
+                return;
+            }
             Material shell = Art.Lit(new Color(0.16f, 0.17f, 0.21f));
             Material panel = Art.Lit(new Color(0.3f, 0.31f, 0.35f));
             Material dark = Art.Lit(new Color(0.05f, 0.05f, 0.06f));
@@ -320,6 +329,14 @@ namespace CryptoHeist
         /// <summary>Open-frame mining rig about 1.4 x 1.5 x 1.1 with six empty GPU slots and a status LED.</summary>
         public static void Rig(Transform t, out Transform[] gpuSlots, out Renderer led)
         {
+            if (Kit.Has("Prop_Rig"))
+            {
+                Kit.Spawn("Prop_Rig", t, Vector3.zero, 0, Kit.ScaleToFit("Prop_Rig", 0, 1.36f));
+                gpuSlots = new Transform[6];
+                for (int i = 0; i < 6; i++) gpuSlots[i] = Art.Empty("Slot", t, new Vector3(-0.5f + i * 0.2f, 0.66f, 0));
+                led = Art.Box(t, new Vector3(0, 1.27f, 0.44f), new Vector3(1.2f, 0.04f, 0.03f), Art.Unlit(Color.green), false).GetComponent<Renderer>();
+                return;
+            }
             Material frame = Art.Lit(new Color(0.62f, 0.63f, 0.67f));
             Material dark = Art.Lit(new Color(0.1f, 0.11f, 0.13f));
             // Corner posts and rails of the open aluminium frame.
@@ -347,6 +364,7 @@ namespace CryptoHeist
         /// <summary>One graphics card standing in a rig slot (about 0.12 x 0.7 x 0.9).</summary>
         public static GameObject Gpu(Transform slot)
         {
+            if (Kit.Has("Prop_GPU")) return Kit.Spawn("Prop_GPU", slot, Vector3.zero, 0, Kit.ScaleToFit("Prop_GPU", 1, 0.42f)).gameObject;
             Transform g = Art.Empty("GPU", slot, Vector3.zero);
             Material shroud = Art.Lit(new Color(0.13f, 0.14f, 0.17f));
             Material fan = Art.Lit(new Color(0.32f, 0.33f, 0.37f));
@@ -362,6 +380,14 @@ namespace CryptoHeist
         /// <summary>Turret: static pedestal plus a head pivot at about y = 1.55 whose barrel points along +Z.</summary>
         public static void Turret(Transform t, out Transform head, out Renderer led)
         {
+            if (Kit.Has("Prop_TurretBase") && Kit.Has("Prop_TurretHead"))
+            {
+                Kit.Spawn("Prop_TurretBase", t, Vector3.zero, 0, Kit.ScaleToFit("Prop_TurretBase", 1, 1.29f));
+                head = Art.Empty("Head", t, new Vector3(0, 1.5f, 0));
+                Kit.Spawn("Prop_TurretHead", head, Vector3.zero, 0, Kit.ScaleToFit("Prop_TurretHead", 1, 0.92f), false, true);
+                led = Art.Box(head, new Vector3(0, 0.3f, -0.1f), new Vector3(0.16f, 0.05f, 0.16f), Art.Unlit(Color.gray), false).GetComponent<Renderer>();
+                return;
+            }
             Material armour = Art.Lit(new Color(0.24f, 0.25f, 0.28f));
             Material dark = Art.Lit(new Color(0.09f, 0.09f, 0.1f));
             B(t, 0, 0.08f, 0, 0.92f, 0.16f, 0.92f, dark, 0.04f);                         // foot plate

@@ -157,7 +157,7 @@ namespace CryptoHeist
             sidewalkMat = Art.Lit(new Color(0.42f, 0.43f, 0.46f));
 
             // Ground (the asphalt is the road surface) and the city wall.
-            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size + 80, 1, size + 80), Art.Lit(new Color(0.21f, 0.21f, 0.24f)));
+            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size + 80, 1, size + 80), Mats.Tiled("asphalt", (size + 80) / 3f, (size + 80) / 3f));
             var cityWall = Art.Lit(new Color(0.2f, 0.21f, 0.25f));
             Art.Box(root, new Vector3(0, 5, Half + 1), new Vector3(size + 4, 10, 2), cityWall);
             Art.Box(root, new Vector3(0, 5, -Half - 1), new Vector3(size + 4, 10, 2), cityWall);
@@ -192,7 +192,7 @@ namespace CryptoHeist
                 {
                     int ox = RoadN + bx * Period, oz = RoadN + bz * Period;
                     Vector3 c = new Vector3((ox + BlockN / 2f) * Cell - Half, 0, (oz + BlockN / 2f) * Cell - Half);
-                    Art.Box(root, c + Vector3.up * 0.05f, new Vector3(BlockN * Cell, 0.1f, BlockN * Cell), sidewalkMat);
+                    Art.Box(root, c + Vector3.up * 0.05f, new Vector3(BlockN * Cell, 0.1f, BlockN * Cell), Mats.Tiled("paving", BlockN * Cell / 2f, BlockN * Cell / 2f));
                     BuildLamps(ox, oz);
 
                     if (bx == 2 && bz == 2) BuildBank(ox + 2, oz + 2, c);
@@ -230,21 +230,38 @@ namespace CryptoHeist
 
         void BuildLamps(int ox, int oz)
         {
-            if (Kit.Has("Streetlight_Single"))
+            if (Kit.Has("Prop_Streetlight"))
             {
-                float lampScale = Kit.ScaleToFit("Streetlight_Single", 1, 6f);
-                bool lights = Kit.Has("TrafficLight");
-                float lightScale = lights ? Kit.ScaleToFit("TrafficLight", 1, 4.8f) : 1f;
+                float lampScale = Kit.ScaleToFit("Prop_Streetlight", 1, 6.85f);
+                bool lights = Kit.Has("Prop_TrafficLight");
+                float lightScale = lights ? Kit.ScaleToFit("Prop_TrafficLight", 1, 4.4f) : 1f;
                 for (int i = 0; i < 4; i++)
                 {
                     int x = (i & 1) == 0 ? ox : ox + BlockN - 1, z = (i & 2) == 0 ? oz : oz + BlockN - 1;
                     float sx = (i & 1) == 0 ? -1f : 1f, sz = (i & 2) == 0 ? -1f : 1f;
                     Vector3 p = CellCenter(x, z) + Vector3.up * 0.1f;
-                    Kit.Spawn("Streetlight_Single", transform, p + new Vector3(sx * 0.4f, 0, sz * 0.4f), 0, lampScale);
-                    Art.Ball(transform, p + new Vector3(sx * 0.4f, 5.25f, sz * 0.4f), Vector3.one * 0.38f, Art.Unlit(new Color(1f, 0.93f, 0.7f)));
+                    // The lamp arm reaches out over the junction.
+                    Kit.Spawn("Prop_Streetlight", transform, p + new Vector3(sx * 0.45f, 0, sz * 0.45f), Mathf.Atan2(sx, sz) * Mathf.Rad2Deg, lampScale);
                     if (lights && (i == 0 || i == 3))
-                        Kit.Spawn("TrafficLight", transform, p + new Vector3(sx * 0.4f, 0, -sz * 0.6f), i == 0 ? 180f : 0f, lightScale);
+                        Kit.Spawn("Prop_TrafficLight", transform, p + new Vector3(sx * 0.4f, 0, -sz * 0.7f), i == 0 ? 180f : 0f, lightScale);
                 }
+                // Street furniture on the pavement (decoration only: no colliders, bots walk through).
+                Vector3 bc = new Vector3((ox + BlockN / 2f) * Cell - Half, 0.1f, (oz + BlockN / 2f) * Cell - Half);
+                float edge = BlockN * Cell / 2f - 1.5f;
+                if (Kit.Has("Prop_Bench"))
+                {
+                    float bs = Kit.ScaleToFit("Prop_Bench", 0, 1.8f);
+                    Kit.Spawn("Prop_Bench", transform, bc + new Vector3(-4f, 0, -edge), 180f, bs);
+                    Kit.Spawn("Prop_Bench", transform, bc + new Vector3(4f, 0, edge), 0f, bs);
+                }
+                if (Kit.Has("Prop_Bin"))
+                {
+                    float bs = Kit.ScaleToFit("Prop_Bin", 1, 0.92f);
+                    Kit.Spawn("Prop_Bin", transform, bc + new Vector3(-2.3f, 0, -edge - 0.1f), 0, bs);
+                    Kit.Spawn("Prop_Bin", transform, bc + new Vector3(-edge - 0.1f, 0, 5f), 0, bs);
+                }
+                if (Kit.Has("Prop_Hydrant"))
+                    Kit.Spawn("Prop_Hydrant", transform, bc + new Vector3(edge + 0.2f, 0, -6f), 90f, Kit.ScaleToFit("Prop_Hydrant", 1, 0.76f));
                 return;
             }
             var pole = Art.Lit(new Color(0.15f, 0.15f, 0.17f));
@@ -287,7 +304,8 @@ namespace CryptoHeist
             }
         }
 
-        static readonly string[] KitBuildings = { "Building4", "Building3_Big", "Building1_Small", "Building2_Small", "Building3_Small" };
+        // Mid-rise blocks appear more often than the two tall ones.
+        static readonly string[] KitBuildings = { "Bld_1", "Bld_2", "Bld_3", "Bld_4", "Bld_5", "Bld_6", "Bld_7", "Bld_8", "Bld_1", "Bld_5", "Bld_2", "Bld_3" };
 
         /// <summary>Fills a lot with imported town houses, each on a 12 m plot with its front door toward a street.</summary>
         void KitLots(int cx, int cz, int w, int d)
@@ -308,7 +326,7 @@ namespace CryptoHeist
                     float yaw = alongX ? (dx > 0 ? 90f : 270f) : (dz > 0 ? 0f : 180f);
 
                     string name = KitBuildings[rng.Next(KitBuildings.Length)];
-                    if (!Kit.Has(name)) name = "Building4";
+                    if (!Kit.Has(name)) name = "Bld_1";
                     Vector3 size = Kit.Measure(name).size;
                     float fx = alongX ? size.z : size.x, fz = alongX ? size.x : size.z;
                     float scale = Mathf.Min(11.7f / fx, 11.7f / fz);
@@ -320,7 +338,7 @@ namespace CryptoHeist
 
         void Building(int cx, int cz, int w, int d, float h)
         {
-            if (Kit.Has("Building4")) { KitLots(cx, cz, w, d); return; }
+            if (Kit.Has("Bld_1")) { KitLots(cx, cz, w, d); return; }
             for (int x = cx; x < cx + w; x++)
                 for (int z = cz; z < cz + d; z++)
                     blocked[x, z] = true;
@@ -342,7 +360,7 @@ namespace CryptoHeist
 
         void BuildPark(int ox, int oz, Vector3 center)
         {
-            Art.Box(transform, center + Vector3.up * 0.11f, new Vector3(28, 0.04f, 28), Art.Lit(new Color(0.2f, 0.42f, 0.2f)), false);
+            Art.Box(transform, center + Vector3.up * 0.11f, new Vector3(28, 0.04f, 28), Mats.Tiled("grass", 7f, 7f), false);
             var trunk = Art.Lit(new Color(0.35f, 0.24f, 0.14f));
             var leaf = Art.Lit(new Color(0.16f, 0.5f, 0.2f));
             for (int i = 0; i < 9; i++)
@@ -367,13 +385,11 @@ namespace CryptoHeist
         }
 
         /// <summary>Raises walls from an ASCII floor plan and reports every special cell.</summary>
-        void BuildPlan(string[] plan, int ox, int oz, Vector3 center, float h, Color wall, Color floor, System.Action<char, int, int, Vector3> special)
+        void BuildPlan(string[] plan, int ox, int oz, Vector3 center, float h, string wall, System.Action<char, int, int, Vector3> special)
         {
             int rows = plan.Length, cols = plan[0].Length;
-            var wm = Art.Lit(wall);
-            Art.Box(transform, center + Vector3.up * 0.11f, new Vector3(cols * Cell, 0.04f, rows * Cell), Art.Lit(floor), false);
-            Art.Box(transform, center + Vector3.up * (h + 0.3f), new Vector3(cols * Cell + 0.6f, 0.4f, rows * Cell + 0.6f), wm);
-            var crate = Art.Lit(new Color(0.45f, 0.36f, 0.22f));
+            Art.BoxUV(transform, center + Vector3.up * 0.11f, new Vector3(cols * Cell, 0.04f, rows * Cell), "floor_concrete", false);
+            Art.BoxUV(transform, center + Vector3.up * (h + 0.3f), new Vector3(cols * Cell + 0.6f, 0.4f, rows * Cell + 0.6f), "roof");
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
                 {
@@ -383,22 +399,22 @@ namespace CryptoHeist
                     if (ch == '#')
                     {
                         blocked[x, z] = true;
-                        Art.Box(transform, p + Vector3.up * (h / 2f), new Vector3(0.5f, h, 0.5f), wm);
+                        Art.BoxUV(transform, p + Vector3.up * (h / 2f), new Vector3(0.5f, h, 0.5f), wall);
                         // Arms reach to the cell edge wherever the wall continues.
-                        if (Joins(plan, r, c - 1)) Art.Box(transform, p + new Vector3(-Cell / 4f - 0.125f, h / 2f, 0), new Vector3(Cell / 2f - 0.25f, h, 0.5f), wm);
-                        if (Joins(plan, r, c + 1)) Art.Box(transform, p + new Vector3(Cell / 4f + 0.125f, h / 2f, 0), new Vector3(Cell / 2f - 0.25f, h, 0.5f), wm);
-                        if (Joins(plan, r - 1, c)) Art.Box(transform, p + new Vector3(0, h / 2f, Cell / 4f + 0.125f), new Vector3(0.5f, h, Cell / 2f - 0.25f), wm);
-                        if (Joins(plan, r + 1, c)) Art.Box(transform, p + new Vector3(0, h / 2f, -Cell / 4f - 0.125f), new Vector3(0.5f, h, Cell / 2f - 0.25f), wm);
+                        if (Joins(plan, r, c - 1)) Art.BoxUV(transform, p + new Vector3(-Cell / 4f - 0.125f, h / 2f, 0), new Vector3(Cell / 2f - 0.25f, h, 0.5f), wall);
+                        if (Joins(plan, r, c + 1)) Art.BoxUV(transform, p + new Vector3(Cell / 4f + 0.125f, h / 2f, 0), new Vector3(Cell / 2f - 0.25f, h, 0.5f), wall);
+                        if (Joins(plan, r - 1, c)) Art.BoxUV(transform, p + new Vector3(0, h / 2f, Cell / 4f + 0.125f), new Vector3(0.5f, h, Cell / 2f - 0.25f), wall);
+                        if (Joins(plan, r + 1, c)) Art.BoxUV(transform, p + new Vector3(0, h / 2f, -Cell / 4f - 0.125f), new Vector3(0.5f, h, Cell / 2f - 0.25f), wall);
                     }
                     else if (ch == 'c')
                     {
                         blocked[x, z] = true;
-                        Art.Box(transform, p + Vector3.up * 0.6f, new Vector3(Cell, 1.2f, Cell * 0.9f), crate);
+                        Art.BoxUV(transform, p + Vector3.up * 0.6f, new Vector3(Cell, 1.2f, Cell * 0.9f), "crate_wood");
                     }
                     else if (ch == 'p')
                     {
                         blocked[x, z] = true;
-                        Art.Box(transform, p + Vector3.up * (h / 2f), new Vector3(1.2f, h, 1.2f), wm);
+                        Art.BoxUV(transform, p + Vector3.up * (h / 2f), new Vector3(1.2f, h, 1.2f), wall);
                     }
                     else if (ch != '.' && ch != 'D')
                     {
@@ -414,10 +430,22 @@ namespace CryptoHeist
             return ch == '#' || ch == 'D' || ch == 'V';
         }
 
+        /// <summary>Coloured band around a landmark's roof line: the only team colour on the building.</summary>
+        void Fascia(Vector3 center, float h, Color col)
+        {
+            var m = Art.Lit(col);
+            const float e = 14.45f;
+            Art.Box(transform, center + new Vector3(0, h + 0.3f, e), new Vector3(29.2f, 0.7f, 0.3f), m, false);
+            Art.Box(transform, center + new Vector3(0, h + 0.3f, -e), new Vector3(29.2f, 0.7f, 0.3f), m, false);
+            Art.Box(transform, center + new Vector3(e, h + 0.3f, 0), new Vector3(0.3f, 0.7f, 29.2f), m, false);
+            Art.Box(transform, center + new Vector3(-e, h + 0.3f, 0), new Vector3(0.3f, 0.7f, 29.2f), m, false);
+        }
+
+        /// <summary>Landmarks are labelled on the HUD and minimap, so no light pillar is drawn any more.</summary>
         void Beacon(Vector3 center, float h, Color col)
         {
-            Art.Box(transform, center + Vector3.up * (h + 30f), new Vector3(1.2f, 60f, 1.2f), Art.Unlit(new Color(col.r, col.g, col.b, 0.22f)), false);
         }
+
 
         void BuildBank(int ox, int oz, Vector3 center)
         {
@@ -425,7 +453,7 @@ namespace CryptoHeist
             const float h = 5f;
             var vaultCells = new List<Vector2Int>();
             Vector3 vaultPos = Vector3.zero;
-            BuildPlan(BankPlan, ox, oz, center, h, new Color(0.78f, 0.74f, 0.62f), new Color(0.3f, 0.28f, 0.26f), (ch, x, z, p) =>
+            BuildPlan(BankPlan, ox, oz, center, h, "wall_stone", (ch, x, z, p) =>
             {
                 if (ch == 'G')
                 {
@@ -449,7 +477,7 @@ namespace CryptoHeist
             for (int i = 0; i < 6; i++)
                 bankPoints.Add(center + new Vector3(-8 + i * 3.2f, 0, -6 + (i % 2) * 4));
             // Gold trim so the vault reads as the landmark it is.
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.8f, 0.64f, 0.2f)), false);
+            Fascia(center, h, new Color(0.8f, 0.64f, 0.2f));
             Beacon(center, h, World.CoinColor);
         }
 
@@ -457,7 +485,7 @@ namespace CryptoHeist
         {
             stationCenter = center;
             const float h = 4.6f;
-            BuildPlan(StationPlan, ox, oz, center, h, new Color(0.3f, 0.4f, 0.62f), new Color(0.25f, 0.27f, 0.32f), (ch, x, z, p) =>
+            BuildPlan(StationPlan, ox, oz, center, h, "wall_brick_brown", (ch, x, z, p) =>
             {
                 if (ch == 's') copSpawns.Add(p);
                 else if (ch == 'J') jailSpawns.Add(p);
@@ -467,7 +495,7 @@ namespace CryptoHeist
                     ShopTerminal.Create(transform, p, 0f, "Police armory");
                 }
             });
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.2f, 0.36f, 0.66f)), false);
+            Fascia(center, h, new Color(0.2f, 0.36f, 0.66f));
             Beacon(center, h, World.CopColor);
         }
 
@@ -475,7 +503,7 @@ namespace CryptoHeist
         {
             hideoutCenter = center;
             const float h = 6f;
-            BuildPlan(HideoutPlan, ox, oz, center, h, new Color(0.36f, 0.24f, 0.2f), new Color(0.18f, 0.17f, 0.17f), (ch, x, z, p) =>
+            BuildPlan(HideoutPlan, ox, oz, center, h, "wall_metal_sheet", (ch, x, z, p) =>
             {
                 if (ch == 's') robberSpawns.Add(p);
                 else if (ch == 'M')
@@ -502,7 +530,7 @@ namespace CryptoHeist
             });
             for (int i = 0; i < 6; i++)
                 hideoutPoints.Add(center + new Vector3(-7 + i * 2.8f, 0, -2 + (i % 3) * 3));
-            Art.Box(transform, center + Vector3.up * (h + 0.7f), new Vector3(29f, 0.4f, 29f), Art.Lit(new Color(0.62f, 0.25f, 0.2f)), false);
+            Fascia(center, h, new Color(0.62f, 0.25f, 0.2f));
             Beacon(center, h, World.RobberColor);
         }
 

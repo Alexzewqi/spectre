@@ -4,10 +4,15 @@ A third-person 6v6 online team shooter where the whole economy runs on **Spectre
 simulated in-game cryptocurrency. Skim wallets with the hacking device, build and defend a mining
 base, raid everyone else's, and finish the match with the most SPC.
 
-The city is still laid out by code at runtime, but the people, cars, guns, town houses and street
-furniture are imported low-poly models by **Quaternius** (CC0, public domain) in
-`Assets/Resources/Quaternius`. Sound effects and the UI are generated. There are no prefabs or
-scenes to set up, and if a model file is missing the game falls back to a code-generated version.
+The city is laid out by code at runtime from real assets:
+
+- **Buildings and props** (eight building types, street lights, traffic lights, benches, bins,
+  hydrants, ATM, mining rig, GPU, turret) are modelled in Blender for this game, with tileable
+  brick, plaster, concrete, asphalt, paving, wood, metal and grass textures and normal maps.
+  The Blender script and texture generator are in `ArtSource/`.
+- **Characters, guns and cars** are low-poly models by Quaternius (CC0, public domain).
+
+Sound effects and the UI are generated. There are no prefabs or scenes to set up.
 
 > SPC is play money inside the game. No real cryptocurrency, wallet or network is involved.
 
@@ -88,22 +93,24 @@ locally and send everything else as commands, so there is no cheat protection: p
 ## Project layout
 
 ```
-Assets/Scripts/Core     GameManager + bootstrap, asset loader (Kit), art kit, model builders, audio
+Assets/Scripts/Core     GameManager + bootstrap, asset loader (Kit), material library (Mats), model builders, audio
 Assets/Scripts/Net      TCP transport, protocol, replication, player commands
 Assets/Scripts/World    City generator, pathfinding, raids, vehicles, interactables, base building
 Assets/Scripts/Actors   Actor, player controller, bot AI, weapons, character model + rig driver
 Assets/Scripts/Crypto   Economy, market simulation, ledger, shop
 Assets/Scripts/UI       HUD, menus, shop, explorer (IMGUI)
-Assets/Resources        Imported Quaternius models (CC0) and two small unlit shaders
+Assets/Resources        Models (Blender-made + Quaternius CC0), textures, two small unlit shaders
+ArtSource               Blender and texture scripts that build the models
 Assets/Editor           First-run scene setup
 ```
 
 ## Known limits
 
-- The imported models have only been checked in an offline preview render, not inside Unity. The
-  risky part is the characters: clip playback, arm aiming and gun placement (`RigDriver.cs`) may
-  need adjusting once seen in the editor. The vault, police station and hideout interiors are still
-  plain code-generated walls.
+- The art has been checked in Blender renders, not inside Unity. Expect to fix import details on
+  first open: if surfaces look oddly lit, run **Crypto Heist > Fix Texture Import Settings**.
+- Characters are still low-poly, and their animation, arm aiming and gun placement
+  (`RigDriver.cs`) are written without having been seen in the editor.
+- The vault, police station and hideout are textured but still simple walled boxes.
 - Networking is direct-connect TCP with no matchmaking, relay, lag compensation or anti-cheat.
 - Bots do not build bases, drive cars or path around player-built walls (they shoot through them
   when stuck).

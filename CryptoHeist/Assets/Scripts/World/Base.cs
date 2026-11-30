@@ -58,40 +58,46 @@ namespace CryptoHeist
             return Art.Lit(team == Team.Cops ? new Color(0.5f, 0.42f, 0.3f) : new Color(0.56f, 0.38f, 0.24f));
         }
 
-        /// <summary>Builds the shape. With a null team it is the translucent placement ghost.</summary>
-        public static GameObject MakeVisual(Transform parent, int kind, Material mat, bool collider, out Transform doorSlab)
+        /// <summary>A textured box when a library material name is given, otherwise a plain coloured one.</summary>
+        static GameObject Part(Transform t, string tex, Vector3 pos, Vector3 size, Material mat, bool collider)
+        {
+            return tex != null ? Art.BoxUV(t, pos, size, tex, collider) : Art.Box(t, pos, size, mat, collider);
+        }
+
+        /// <summary>Builds the shape. Pass tex for a real piece; without it this is the translucent placement ghost.</summary>
+        public static GameObject MakeVisual(Transform parent, int kind, Material mat, bool collider, out Transform doorSlab, string tex = null)
         {
             doorSlab = null;
             var t = Art.Empty("Build", parent, Vector3.zero);
             switch (kind)
             {
                 case Wall:
-                    Art.Box(t, new Vector3(0, 1.5f, 0), new Vector3(4f, 3f, 0.3f), mat, collider);
+                    Part(t, tex, new Vector3(0, 1.5f, 0), new Vector3(4f, 3f, 0.3f), mat, collider);
                     break;
                 case MetalWall:
-                    Art.Box(t, new Vector3(0, 1.5f, 0), new Vector3(4f, 3f, 0.34f), mat, collider);
-                    for (int i = -1; i <= 1; i++) Art.Box(t, new Vector3(i * 1.6f, 1.5f, 0), new Vector3(0.18f, 3f, 0.42f), mat, false);
+                    Part(t, tex, new Vector3(0, 1.5f, 0), new Vector3(4f, 3f, 0.34f), mat, collider);
+                    for (int i = -1; i <= 1; i++) Part(t, tex, new Vector3(i * 1.6f, 1.5f, 0), new Vector3(0.18f, 3f, 0.42f), mat, false);
                     break;
                 case Door:
-                    Art.Box(t, new Vector3(-1.45f, 1.5f, 0), new Vector3(1.1f, 3f, 0.34f), mat, collider);
-                    Art.Box(t, new Vector3(1.45f, 1.5f, 0), new Vector3(1.1f, 3f, 0.34f), mat, collider);
-                    Art.Box(t, new Vector3(0, 2.7f, 0), new Vector3(1.8f, 0.6f, 0.34f), mat, collider);
-                    doorSlab = Art.Box(t, new Vector3(0, 1.2f, 0), new Vector3(1.8f, 2.4f, 0.2f), mat, collider).transform;
+                    Part(t, tex, new Vector3(-1.45f, 1.5f, 0), new Vector3(1.1f, 3f, 0.34f), mat, collider);
+                    Part(t, tex, new Vector3(1.45f, 1.5f, 0), new Vector3(1.1f, 3f, 0.34f), mat, collider);
+                    Part(t, tex, new Vector3(0, 2.7f, 0), new Vector3(1.8f, 0.6f, 0.34f), mat, collider);
+                    doorSlab = Part(t, tex, new Vector3(0, 1.2f, 0), new Vector3(1.8f, 2.4f, 0.2f), mat, collider).transform;
                     break;
                 case Roof:
-                    Art.Box(t, new Vector3(0, 3.1f, 0), new Vector3(4f, 0.25f, 4f), mat, collider);
+                    Part(t, tex, new Vector3(0, 3.1f, 0), new Vector3(4f, 0.25f, 4f), mat, collider);
                     break;
                 case Ramp:
                 {
-                    var ramp = Art.Box(t, new Vector3(0, 1.45f, 0), new Vector3(3.8f, 0.3f, 5.1f), mat, collider);
+                    var ramp = Part(t, tex, new Vector3(0, 1.45f, 0), new Vector3(3.8f, 0.3f, 5.1f), mat, collider);
                     ramp.transform.localRotation = Quaternion.Euler(-35f, 0, 0);
                     break;
                 }
                 case RigKit:
-                    Art.Box(t, new Vector3(0, 0.75f, 0), new Vector3(1.4f, 1.5f, 1.1f), mat, false);
+                    Part(t, tex, new Vector3(0, 0.75f, 0), new Vector3(1.4f, 1.5f, 1.1f), mat, false);
                     break;
                 default:
-                    Art.Box(t, new Vector3(0, 0.95f, 0), new Vector3(0.95f, 1.9f, 0.95f), mat, false);
+                    Part(t, tex, new Vector3(0, 0.95f, 0), new Vector3(0.95f, 1.9f, 0.95f), mat, false);
                     break;
             }
             return t.gameObject;
@@ -101,7 +107,7 @@ namespace CryptoHeist
         {
             kind = Mathf.Clamp(kind, 0, Ramp);
             Transform slab;
-            var g = MakeVisual(World.Root, kind, Mat(kind, team), true, out slab);
+            var g = MakeVisual(World.Root, kind, Mat(kind, team), true, out slab, kind == MetalWall || kind == Door ? "wall_steel" : "wall_wood");
             g.transform.position = pos;
             g.transform.rotation = Quaternion.Euler(0, yaw, 0);
             var b = g.AddComponent<BuildPiece>();

@@ -39,6 +39,7 @@ namespace CryptoHeist
             if (!Slots.TryGetValue(name, out slot)) slot = name;
             string path = CustomFolder + slot;
             p = Resources.Load<GameObject>(path);
+            if (p == null) { path = "Models/" + name; p = Resources.Load<GameObject>(path); }      // made in Blender for this game
             if (p == null) { path = Folder + name; p = Resources.Load<GameObject>(path); }
             prefabs[name] = p;
             paths[name] = p != null ? path : null;
@@ -92,7 +93,7 @@ namespace CryptoHeist
         /// Instantiate a model under parent. The returned holder sits at localPos with its
         /// origin at the model's bottom centre (or its full centre when centerY is set).
         /// </summary>
-        public static Transform Spawn(string name, Transform parent, Vector3 localPos, float yaw, float scale, bool centerY = false)
+        public static Transform Spawn(string name, Transform parent, Vector3 localPos, float yaw, float scale, bool centerY = false, bool keepOrigin = false)
         {
             Bounds b = Measure(name);
             var holder = new GameObject(name).transform;
@@ -102,8 +103,10 @@ namespace CryptoHeist
             holder.localScale = Vector3.one * scale;
             var inst = Object.Instantiate(Prefab(name));
             inst.transform.SetParent(holder, false);
-            inst.transform.localPosition = inst.transform.localPosition - new Vector3(b.center.x, centerY ? b.center.y : b.min.y, b.center.z);
+            // keepOrigin: trust the model's own pivot (used for parts that rotate, like a turret head).
+            if (!keepOrigin) inst.transform.localPosition = inst.transform.localPosition - new Vector3(b.center.x, centerY ? b.center.y : b.min.y, b.center.z);
             foreach (var c in inst.GetComponentsInChildren<Collider>()) Object.Destroy(c);
+            if (!IsCustom(name)) Mats.Apply(name, inst);
             return holder;
         }
     }
